@@ -1,0 +1,2033 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Stechuhr — Arbeitszeit</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500;9..144,600&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap');
+
+  :root{
+    --ink:#1B2430;
+    --ink-soft:#2C3A4E;
+    --paper:#F7F3EC;
+    --paper-2:#EFE9DC;
+    --card:#FFFFFF;
+    --brass:#B08D57;
+    --brass-dark:#8A6C3F;
+    --rust:#C1666B;
+    --moss:#6B8F71;
+    --slate:#6B7280;
+    --line:#DFD8C8;
+    --on-gold:#1B2430;
+    --panel:#1B2430;
+    --panel-text:#F7F3EC;
+  }
+  :root[data-theme="dark"]{
+    --ink:#ECE7DC;
+    --ink-soft:#CBD3DD;
+    --paper:#14181E;
+    --paper-2:#1E242C;
+    --card:#242B34;
+    --brass:#C39B5F;
+    --brass-dark:#D4AE74;
+    --rust:#D98288;
+    --moss:#89B090;
+    --slate:#99A3AF;
+    --line:#333C46;
+    --on-gold:#1B2430;
+    --panel:#0F1319;
+    --panel-text:#ECE7DC;
+  }
+  /* Always-dark panels keep a fixed dark background + light text in both modes */
+  .header{ --ink:var(--panel); --paper:var(--panel-text); --card:rgba(255,255,255,0.1); }
+  *{box-sizing:border-box;}
+  body{
+    margin:0;
+    background:var(--paper);
+    font-family:'IBM Plex Sans', sans-serif;
+    color:var(--ink);
+    min-height:100vh;
+    padding:0 0 4rem;
+  }
+  .wrap{
+    max-width:760px;
+    margin:0 auto;
+    padding:2.5rem 1.5rem 0;
+  }
+
+  /* Header / signature dial */
+  .header{
+    background:var(--ink);
+    border-radius:20px;
+    padding:2.5rem 2rem;
+    color:var(--paper);
+    display:flex;
+    flex-direction:column;
+    align-items:center;
+    gap:1.5rem;
+    position:relative;
+    overflow:hidden;
+  }
+  .eyebrow{
+    font-family:'IBM Plex Mono', monospace;
+    font-size:12px;
+    letter-spacing:0.14em;
+    text-transform:uppercase;
+    color:var(--brass);
+    margin:0;
+  }
+  .dial-wrap{ position:relative; width:220px; height:220px; }
+  .dial-wrap svg{ width:100%; height:100%; }
+  .dial-time{
+    position:absolute; inset:0;
+    display:flex; flex-direction:column; align-items:center; justify-content:center;
+  }
+  .dial-time .clock{
+    font-family:'Fraunces', serif;
+    font-variant-numeric:tabular-nums;
+    font-size:38px;
+    font-weight:500;
+    line-height:1;
+  }
+  .dial-time .label{
+    font-family:'IBM Plex Mono', monospace;
+    font-size:11px;
+    letter-spacing:0.08em;
+    text-transform:uppercase;
+    color:#A9B2C3;
+    margin-top:6px;
+  }
+  .punch-btn{
+    font-family:'IBM Plex Sans', sans-serif;
+    font-weight:600;
+    font-size:15px;
+    letter-spacing:0.02em;
+    border:none;
+    border-radius:999px;
+    padding:14px 36px;
+    cursor:pointer;
+    transition:transform .12s ease, box-shadow .12s ease;
+    display:flex; align-items:center; gap:10px;
+  }
+  .punch-btn:active{ transform:scale(0.97); }
+  .punch-btn.start{ background:var(--brass); color:var(--ink); }
+  .punch-btn.stop{ background:var(--rust); color:#fff; }
+  .punch-row{ display:flex; gap:12px; align-items:center; flex-wrap:wrap; justify-content:center; }
+  .pause-btn{
+    font-family:'IBM Plex Sans', sans-serif; font-weight:600; font-size:14px;
+    border-radius:999px; padding:13px 24px; cursor:pointer;
+    background:rgba(255,255,255,0.08); color:var(--paper);
+    border:1px solid rgba(255,255,255,0.22);
+    display:flex; align-items:center; gap:8px;
+    transition:transform .12s ease, background .12s ease;
+  }
+  .pause-btn:hover{ background:rgba(255,255,255,0.15); }
+  .pause-btn:active{ transform:scale(0.97); }
+  .pause-btn.resumed{ border-color:var(--brass); color:var(--brass); }
+  .goal-line{
+    font-family:'IBM Plex Mono', monospace; font-size:12px; letter-spacing:0.03em;
+    color:#A9B2C3; min-height:1px; text-align:center;
+  }
+  .goal-line.done{ color:var(--moss); }
+  .overrun-warn{
+    font-size:13px; color:#F0C3A0;
+    background:rgba(193,102,107,0.18); border:1px solid rgba(193,102,107,0.4);
+    border-radius:10px; padding:8px 14px; max-width:360px; text-align:center;
+  }
+  .note-input{
+    width:100%;
+    max-width:340px;
+    background:rgba(255,255,255,0.08);
+    border:1px solid rgba(255,255,255,0.18);
+    border-radius:10px;
+    color:var(--paper);
+    padding:10px 14px;
+    font-family:'IBM Plex Sans', sans-serif;
+    font-size:14px;
+  }
+  .note-input::placeholder{ color:#8B93A3; }
+  .note-input:focus{ outline:none; border-color:var(--brass); }
+
+  /* Summary row */
+  .summary{
+    display:grid;
+    grid-template-columns:repeat(3, 1fr);
+    gap:12px;
+    margin:1.75rem 0;
+  }
+  .metric{
+    background:var(--paper-2);
+    border:1px solid var(--line);
+    border-radius:12px;
+    padding:14px 16px;
+  }
+  .metric .m-label{
+    font-family:'IBM Plex Mono', monospace;
+    font-size:11px;
+    letter-spacing:0.06em;
+    text-transform:uppercase;
+    color:var(--slate);
+    margin:0 0 6px;
+  }
+  .metric .m-value{
+    font-family:'Fraunces', serif;
+    font-size:24px;
+    font-weight:500;
+    margin:0;
+  }
+
+  /* Export bar */
+  .export-bar{
+    display:flex;
+    align-items:center;
+    gap:10px;
+    flex-wrap:wrap;
+    margin:2.5rem 0 0.75rem;
+    padding-top:1.5rem;
+    border-top:1px solid var(--line);
+  }
+  .export-bar .eb-label{
+    font-family:'IBM Plex Mono', monospace;
+    font-size:11px;
+    letter-spacing:0.06em;
+    text-transform:uppercase;
+    color:var(--slate);
+    margin-right:auto;
+  }
+  .eb-btn{
+    font-family:'IBM Plex Sans', sans-serif;
+    font-size:13px;
+    font-weight:500;
+    border:1px solid var(--brass);
+    background:transparent;
+    color:var(--brass-dark);
+    border-radius:8px;
+    padding:8px 14px;
+    cursor:pointer;
+    display:flex; align-items:center; gap:7px;
+    transition:background .12s ease;
+  }
+  .eb-btn:hover{ background:var(--paper-2); }
+  .eb-btn:active{ transform:scale(0.98); }
+  .eb-btn .eb-check{ color:var(--moss); }
+
+  /* Data / USB stick */
+  .data-bar{
+    margin:14px 0 0;
+    padding:16px 18px;
+    background:var(--paper-2);
+    border:1px solid var(--line);
+    border-radius:12px;
+  }
+  .data-bar .db-head{
+    display:flex; align-items:center; justify-content:space-between; gap:12px;
+    flex-wrap:wrap; margin-bottom:12px;
+  }
+  .data-bar .db-title{
+    font-family:'IBM Plex Mono', monospace; font-size:11px; letter-spacing:0.08em;
+    text-transform:uppercase; color:var(--slate); margin:0;
+  }
+  .db-status{
+    display:flex; align-items:center; gap:7px;
+    font-size:12px; color:var(--ink-soft);
+  }
+  .db-status .db-dot{ width:8px; height:8px; border-radius:50%; background:var(--slate); flex-shrink:0; }
+  .db-status.synced .db-dot{ background:var(--moss); }
+  .db-status.local .db-dot{ background:var(--brass); }
+  .db-actions{ display:flex; gap:10px; flex-wrap:wrap; }
+  .db-btn{
+    font-family:'IBM Plex Sans', sans-serif; font-size:13px; font-weight:500;
+    border-radius:8px; padding:8px 14px; cursor:pointer;
+    display:flex; align-items:center; gap:7px;
+    border:1px solid var(--line); background:var(--card); color:var(--ink-soft);
+    transition:background .12s ease;
+  }
+  .db-btn:hover{ background:var(--paper); }
+  .db-btn:active{ transform:scale(0.98); }
+  .db-btn.primary{ border-color:var(--brass); color:var(--brass-dark); }
+  .db-hint{ font-size:12px; color:var(--slate); margin:12px 0 0; line-height:1.5; }
+  .db-status.syncing .db-dot{ background:var(--brass); }
+  .db-status.ok .db-dot{ background:var(--moss); }
+  .db-status.error .db-dot{ background:var(--rust); }
+  .sync-config{ margin-top:14px; padding-top:14px; border-top:1px solid var(--line); }
+  .sync-grid{ display:grid; grid-template-columns:1fr 1fr; gap:12px 16px; }
+  .sync-field{ display:flex; flex-direction:column; gap:6px; }
+  .sync-field > span{
+    font-family:'IBM Plex Mono', monospace; font-size:10px; letter-spacing:0.05em;
+    text-transform:uppercase; color:var(--slate);
+  }
+  .sync-field input{
+    font-family:'IBM Plex Sans', sans-serif; font-size:14px;
+    border:1px solid var(--line); border-radius:8px; padding:9px 11px;
+    background:var(--card); color:var(--ink); width:100%;
+  }
+  .sync-field input:focus{ outline:none; border-color:var(--brass); }
+  .sync-config-actions{ margin-top:14px; }
+  @media (max-width:600px){ .sync-grid{ grid-template-columns:1fr; } }
+
+  /* Balance card */
+  .balance-card{
+    margin-top:1.25rem;
+    background:var(--paper-2);
+    border:1px solid var(--line);
+    border-radius:14px;
+    padding:18px 20px;
+    display:flex;
+    align-items:center;
+    justify-content:space-between;
+    gap:16px;
+    border-left:4px solid var(--slate);
+  }
+  .balance-card.pos{ border-left-color:var(--moss); }
+  .balance-card.neg{ border-left-color:var(--rust); }
+  .bal-left .bal-label{
+    font-family:'IBM Plex Mono', monospace;
+    font-size:11px; letter-spacing:0.08em; text-transform:uppercase;
+    color:var(--slate); margin:0 0 4px;
+  }
+  .bal-value{
+    font-family:'Fraunces', serif;
+    font-size:32px; font-weight:600; margin:0; line-height:1;
+    font-variant-numeric:tabular-nums;
+  }
+  .balance-card.pos .bal-value{ color:var(--moss); }
+  .balance-card.neg .bal-value{ color:var(--rust); }
+  .bal-sub{ font-size:12px; color:var(--slate); margin:6px 0 0; }
+  .bal-right{ display:flex; gap:18px; text-align:right; }
+  .bal-chip .bc-num{
+    font-family:'Fraunces', serif; font-size:20px; font-weight:500; margin:0; line-height:1;
+  }
+  .bal-chip .bc-lbl{
+    font-family:'IBM Plex Mono', monospace; font-size:10px; letter-spacing:0.05em;
+    text-transform:uppercase; color:var(--slate); margin:5px 0 0;
+  }
+
+  /* Absence bar */
+  .absence-bar{
+    display:flex; align-items:center; gap:10px; flex-wrap:wrap;
+    margin-top:12px;
+  }
+  .absence-bar .ab-date{
+    font-family:'IBM Plex Mono', monospace; font-size:13px;
+    border:1px solid var(--line); border-radius:8px;
+    padding:8px 10px; background:var(--card); color:var(--ink);
+  }
+  .ab-btn{
+    font-family:'IBM Plex Sans', sans-serif; font-size:13px; font-weight:500;
+    border-radius:8px; padding:8px 16px; cursor:pointer;
+    border:1px solid transparent;
+    display:flex; align-items:center; gap:7px;
+    transition:transform .1s ease, filter .1s ease;
+  }
+  .ab-btn:active{ transform:scale(0.98); }
+  .ab-btn .dot{ width:8px; height:8px; border-radius:50%; display:inline-block; }
+  .ab-btn.urlaub{ background:#EAF0EB; color:#3F5E46; border-color:var(--moss); }
+  .ab-btn.urlaub .dot{ background:var(--moss); }
+  .ab-btn.krank{ background:#F6E9E9; color:#8A4144; border-color:var(--rust); }
+  .ab-btn.krank .dot{ background:var(--rust); }
+  .ab-btn:hover{ filter:brightness(0.97); }
+
+  .marks-list{ display:flex; flex-wrap:wrap; gap:8px; margin-top:10px; }
+  .mark-pill{
+    display:flex; align-items:center; gap:8px;
+    font-size:12px; border-radius:999px; padding:5px 6px 5px 12px;
+    border:1px solid var(--line); background:var(--card);
+  }
+  .mark-pill .mp-dot{ width:8px; height:8px; border-radius:50%; }
+  .mark-pill.urlaub .mp-dot{ background:var(--moss); }
+  .mark-pill.krank .mp-dot{ background:var(--rust); }
+  .mark-pill .mp-x{
+    border:none; background:var(--paper-2); color:var(--slate);
+    width:18px; height:18px; border-radius:50%; cursor:pointer;
+    font-size:11px; line-height:1; display:flex; align-items:center; justify-content:center;
+  }
+  .mark-pill .mp-x:hover{ background:var(--rust); color:#fff; }
+
+  /* Settings */
+  details.settings{ margin-top:14px; }
+  details.settings summary{
+    font-family:'IBM Plex Mono', monospace; font-size:11px; letter-spacing:0.08em;
+    text-transform:uppercase; color:var(--slate); cursor:pointer; list-style:none;
+    display:flex; align-items:center; gap:6px;
+  }
+  details.settings summary::-webkit-details-marker{ display:none; }
+  details.settings summary::before{ content:'⚙'; font-size:13px; }
+  .settings-body{
+    margin-top:12px; padding:16px; background:var(--paper-2);
+    border:1px solid var(--line); border-radius:12px;
+    display:flex; flex-direction:column; gap:14px;
+  }
+  .settings-body label.field{
+    display:flex; align-items:center; justify-content:space-between; gap:12px;
+    font-size:14px;
+  }
+  .settings-body input[type=number]{
+    width:90px; font-family:'IBM Plex Mono', monospace; font-size:14px;
+    border:1px solid var(--line); border-radius:8px; padding:8px 10px; background:var(--card);
+  }
+  .wd-chips{ display:flex; gap:6px; flex-wrap:wrap; }
+  .wd-chip{
+    font-family:'IBM Plex Mono', monospace; font-size:12px;
+    border:1px solid var(--line); background:var(--card); color:var(--slate);
+    border-radius:8px; padding:7px 11px; cursor:pointer; user-select:none;
+  }
+  .wd-chip.on{ background:var(--brass); color:var(--on-gold); border-color:var(--brass); }
+  .set-hint{ font-size:12px; color:var(--slate); margin:0; }
+  .m-break{ font-size:11px; color:var(--slate); margin:4px 0 0; }
+  .settings-body select{
+    font-family:'IBM Plex Sans', sans-serif; font-size:14px;
+    border:1px solid var(--line); border-radius:8px; padding:8px 10px; background:var(--card); color:var(--ink);
+  }
+
+  /* Week badges */
+  .wd-badge{
+    display:inline-flex; align-items:center; justify-content:center;
+    width:22px; height:22px; border-radius:6px; font-size:11px; font-weight:600;
+    font-family:'IBM Plex Sans', sans-serif; margin:4px auto;
+  }
+  .wd-badge.urlaub{ background:#EAF0EB; color:#3F5E46; }
+  .wd-badge.krank{ background:#F6E9E9; color:#8A4144; }
+
+  /* Vacation planner */
+  #vac-year-nav{ display:inline-flex; align-items:center; gap:10px; }
+  .yr-btn{
+    font-family:'IBM Plex Sans', sans-serif; font-size:16px; line-height:1;
+    border:1px solid var(--line); background:var(--card); color:var(--ink);
+    border-radius:8px; width:28px; height:28px; cursor:pointer; padding:0;
+  }
+  .yr-btn:hover{ border-color:var(--brass); color:var(--brass-dark); }
+  #vac-year-label{ font-family:'IBM Plex Mono', monospace; font-size:14px; color:var(--ink); min-width:42px; text-align:center; }
+
+  .vac-summary{ display:grid; grid-template-columns:repeat(4, 1fr); gap:12px; margin-bottom:16px; }
+  .vac-stat{ background:var(--paper-2); border-radius:var(--radius); padding:12px 14px; }
+  .vac-stat .vs-num{ font-family:'Fraunces', serif; font-size:22px; font-weight:500; margin:0; }
+  .vac-stat .vs-lbl{ font-family:'IBM Plex Mono', monospace; font-size:10px; letter-spacing:0.05em; text-transform:uppercase; color:var(--slate); margin:5px 0 0; }
+  .vac-stat.accent .vs-num{ color:var(--brass-dark); }
+
+  .vac-entry{ background:var(--paper-2); border:1px solid var(--line); border-radius:12px; padding:14px 16px; margin-bottom:14px; }
+  .vac-entry-label{ font-family:'IBM Plex Mono', monospace; font-size:10px; letter-spacing:0.06em; text-transform:uppercase; color:var(--slate); }
+  .vac-entry-row{ display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin-top:10px; }
+  .vac-entry-row input[type=date], .vac-entry-row select{
+    font-family:'IBM Plex Sans', sans-serif; font-size:14px;
+    border:1px solid var(--line); border-radius:8px; padding:8px 10px; background:var(--card); color:var(--ink);
+  }
+  .vac-dash{ color:var(--slate); }
+  .vac-add-btn{
+    font-family:'IBM Plex Sans', sans-serif; font-size:14px; font-weight:500;
+    border:1px solid var(--brass); background:var(--brass); color:var(--on-gold);
+    border-radius:8px; padding:8px 16px; cursor:pointer;
+  }
+  .vac-add-btn.clear{ background:transparent; color:var(--brass-dark); }
+  .vac-add-btn:active{ transform:scale(0.98); }
+  .vac-hint{ font-size:12px; color:var(--slate); margin:10px 0 0; line-height:1.5; }
+
+  .vac-legend{ display:flex; align-items:center; gap:16px; flex-wrap:wrap; margin-bottom:12px; font-size:12px; color:var(--slate); }
+  .vac-legend > span{ display:inline-flex; align-items:center; gap:6px; }
+  .vl-sw{ width:12px; height:12px; border-radius:4px; display:inline-block; }
+  .vl-sw.urlaub{ background:var(--brass); }
+  .vl-sw.krank{ background:var(--rust); }
+  .vl-sw.today{ background:transparent; border:2px solid var(--ink); }
+
+  .vac-calendar{ display:grid; grid-template-columns:repeat(4, 1fr); gap:14px; }
+  .vac-month{ background:var(--card); border:1px solid var(--line); border-radius:12px; padding:12px; }
+  .vm-name{ font-family:'Fraunces', serif; font-size:15px; font-weight:600; margin:0 0 8px; text-align:center; }
+  .vm-grid{ display:grid; grid-template-columns:repeat(7, 1fr); gap:2px; }
+  .vm-dow{ font-family:'IBM Plex Mono', monospace; font-size:8px; color:var(--slate); text-align:center; padding-bottom:2px; }
+  .vm-day{
+    aspect-ratio:1; display:flex; align-items:center; justify-content:center;
+    font-size:11px; border-radius:5px; cursor:pointer; color:var(--ink);
+    border:1px solid transparent; user-select:none;
+  }
+  .vm-day:hover{ border-color:var(--brass); }
+  .vm-day.pad{ cursor:default; }
+  .vm-day.pad:hover{ border-color:transparent; }
+  .vm-day.weekend{ color:var(--slate); background:var(--paper-2); cursor:default; }
+  .vm-day.weekend:hover{ border-color:transparent; }
+  .vm-day.urlaub{ background:var(--brass); color:var(--on-gold); font-weight:500; }
+  .vm-day.krank{ background:var(--rust); color:#fff; font-weight:500; }
+  .vm-day.today{ border-color:var(--ink); border-width:2px; }
+
+  @media (max-width:860px){ .vac-calendar{ grid-template-columns:repeat(3,1fr); } .vac-summary{ grid-template-columns:repeat(2,1fr); } }
+  @media (max-width:560px){ .vac-calendar{ grid-template-columns:repeat(2,1fr); } }
+
+  /* Section headers */
+  .section-title{
+    font-family:'Fraunces', serif;
+    font-size:19px;
+    font-weight:600;
+    margin:2rem 0 0.9rem;
+    display:flex;
+    align-items:baseline;
+    gap:10px;
+  }
+  .section-title .count{
+    font-family:'IBM Plex Mono', monospace;
+    font-size:12px;
+    color:var(--slate);
+    font-weight:400;
+  }
+
+  /* Punch card list */
+  .card-list{ display:flex; flex-direction:column; gap:10px; }
+  .punch-card{
+    position:relative;
+    background:var(--card);
+    border:1px solid var(--line);
+    border-radius:10px;
+    padding:14px 18px 14px 30px;
+    display:flex;
+    align-items:center;
+    justify-content:space-between;
+    gap:12px;
+  }
+  .punch-card::before{
+    content:'';
+    position:absolute;
+    left:12px; top:50%;
+    transform:translateY(-50%);
+    width:9px; height:9px;
+    border-radius:50%;
+    background:var(--paper);
+    border:1px solid var(--line);
+    box-shadow:0 20px 0 -1px var(--paper), 0 20px 0 0 var(--line), 0 -20px 0 -1px var(--paper), 0 -20px 0 0 var(--line);
+  }
+  .punch-left{ display:flex; flex-direction:column; gap:3px; min-width:0; }
+  .punch-times{
+    font-family:'IBM Plex Mono', monospace;
+    font-size:13px;
+    color:var(--ink-soft);
+  }
+  .punch-note{
+    font-size:13px;
+    color:var(--slate);
+    white-space:nowrap;
+    overflow:hidden;
+    text-overflow:ellipsis;
+  }
+  .punch-right{ display:flex; align-items:center; gap:14px; flex-shrink:0; }
+  .punch-duration{
+    font-family:'Fraunces', serif;
+    font-size:17px;
+    font-weight:500;
+    color:var(--brass-dark);
+  }
+  .del-btn, .edit-btn{
+    background:none; border:none; cursor:pointer;
+    color:var(--slate);
+    font-size:16px;
+    padding:4px;
+    line-height:1;
+  }
+  .del-btn:hover{ color:var(--rust); }
+  .edit-btn:hover{ color:var(--brass-dark); }
+
+  .add-entry-btn{
+    margin-left:auto;
+    font-family:'IBM Plex Sans', sans-serif; font-size:13px; font-weight:500;
+    border:1px solid var(--brass); background:transparent; color:var(--brass-dark);
+    border-radius:8px; padding:6px 12px; cursor:pointer;
+    display:inline-flex; align-items:center; gap:5px;
+  }
+  .add-entry-btn:hover{ background:var(--paper-2); }
+  .add-entry-btn span{ font-size:15px; line-height:1; }
+
+  /* Editor modal */
+  .modal-overlay{
+    position:fixed; inset:0; background:rgba(27,36,48,0.55);
+    display:none; align-items:center; justify-content:center; padding:20px; z-index:50;
+  }
+  .modal-overlay.open{ display:flex; }
+  .modal{
+    background:var(--paper); border-radius:16px; width:100%; max-width:380px;
+    padding:24px; box-shadow:0 20px 50px rgba(0,0,0,0.3);
+  }
+  .modal h3{
+    font-family:'Fraunces', serif; font-size:20px; font-weight:600; margin:0 0 18px;
+  }
+  .modal .mfield{ margin-bottom:14px; }
+  .modal .mfield label{
+    display:block; font-family:'IBM Plex Mono', monospace; font-size:11px;
+    letter-spacing:0.06em; text-transform:uppercase; color:var(--slate); margin-bottom:6px;
+  }
+  .modal .mfield input{
+    width:100%; font-family:'IBM Plex Sans', sans-serif; font-size:15px;
+    border:1px solid var(--line); border-radius:9px; padding:10px 12px;
+    background:var(--card); color:var(--ink);
+  }
+  .modal .mfield input:focus{ outline:none; border-color:var(--brass); }
+  .modal .mrow{ display:flex; gap:12px; }
+  .modal .mrow .mfield{ flex:1; }
+  .modal-err{ color:var(--rust); font-size:13px; margin:0 0 12px; min-height:1px; }
+  .modal-actions{ display:flex; align-items:center; gap:10px; margin-top:6px; }
+  .m-btn{
+    font-family:'IBM Plex Sans', sans-serif; font-size:14px; font-weight:600;
+    border-radius:9px; padding:11px 18px; cursor:pointer; border:none;
+  }
+  .m-btn.save{ background:var(--brass); color:var(--on-gold); }
+  .m-btn.cancel{ background:transparent; color:var(--slate); border:1px solid var(--line); }
+  .m-btn.delete{ background:transparent; color:var(--rust); border:1px solid var(--rust); margin-right:auto; }
+  .m-btn:active{ transform:scale(0.98); }
+
+  .empty{
+    text-align:center;
+    padding:2rem 1rem;
+    color:var(--slate);
+    font-size:14px;
+    background:var(--paper-2);
+    border-radius:10px;
+    border:1px dashed var(--line);
+  }
+
+  /* Week ticks */
+  .week-grid{
+    display:grid;
+    grid-template-columns:repeat(7, 1fr);
+    gap:8px;
+  }
+  .week-day{
+    background:var(--card);
+    border:1px solid var(--line);
+    border-radius:10px;
+    padding:10px 6px;
+    text-align:center;
+  }
+  .week-day .wd-label{
+    font-family:'IBM Plex Mono', monospace;
+    font-size:10px;
+    letter-spacing:0.05em;
+    text-transform:uppercase;
+    color:var(--slate);
+    margin:0 0 8px;
+  }
+  .wd-ticks{
+    display:flex;
+    flex-wrap:wrap;
+    justify-content:center;
+    gap:2px;
+    min-height:36px;
+    align-content:flex-start;
+  }
+  .wd-tick{
+    width:5px; height:14px;
+    border-radius:2px;
+    background:var(--brass);
+  }
+  .wd-tick.half{ background:var(--paper-2); border:1px solid var(--brass); }
+  .wd-hours{
+    font-family:'Fraunces', serif;
+    font-size:14px;
+    font-weight:500;
+    margin-top:6px;
+  }
+  .wd-today{ border-color:var(--brass); border-width:1.5px; }
+
+  @media (max-width:600px){
+    .balance-card{ flex-direction:column; align-items:flex-start; gap:14px; }
+    .bal-right{ text-align:left; }
+    .summary{ grid-template-columns:1fr 1fr; }
+    .summary .metric:last-child{ grid-column:1 / -1; }
+    .week-grid{ grid-template-columns:repeat(4,1fr); }
+    .punch-note{ max-width:120px; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div class="header">
+    <p class="eyebrow" id="today-date">—</p>
+    <div class="dial-wrap">
+      <svg viewBox="0 0 220 220">
+        <circle cx="110" cy="110" r="96" fill="none" stroke="rgba(255,255,255,0.08)" stroke-width="10"/>
+        <circle id="dial-arc" cx="110" cy="110" r="96" fill="none" stroke="#B08D57" stroke-width="10"
+                stroke-linecap="round" stroke-dasharray="603" stroke-dashoffset="603"
+                transform="rotate(-90 110 110)"/>
+      </svg>
+      <div class="dial-time">
+        <div class="clock" id="clock-display">00:00:00</div>
+        <div class="label" id="clock-label">bereit</div>
+      </div>
+    </div>
+    <div class="goal-line" id="goal-line"></div>
+    <div class="overrun-warn" id="overrun-warn" style="display:none;"></div>
+    <input type="text" id="note-input" class="note-input" placeholder="Woran arbeitest du? (optional)">
+    <div class="punch-row">
+      <button id="punch-btn" class="punch-btn start">
+        <span id="punch-icon">▶</span>
+        <span id="punch-text">Einstempeln</span>
+      </button>
+      <button id="pause-btn" class="pause-btn" style="display:none;">
+        <span id="pause-icon">❚❚</span>
+        <span id="pause-text">Pause</span>
+      </button>
+    </div>
+  </div>
+
+  <div class="balance-card" id="balance-card">
+    <div class="bal-left">
+      <p class="bal-label">Überstundenkonto</p>
+      <p class="bal-value" id="bal-value">±0h 0m</p>
+      <p class="bal-sub" id="bal-sub"></p>
+    </div>
+    <div class="bal-right" id="bal-right"></div>
+  </div>
+
+  <div class="summary">
+    <div class="metric">
+      <p class="m-label">Heute</p>
+      <p class="m-value" id="stat-today">0h 0m</p>
+      <p class="m-break" id="stat-today-break"></p>
+    </div>
+    <div class="metric">
+      <p class="m-label">Diese Woche</p>
+      <p class="m-value" id="stat-week">0h 0m</p>
+    </div>
+    <div class="metric">
+      <p class="m-label">Einträge heute</p>
+      <p class="m-value" id="stat-entries">0</p>
+    </div>
+  </div>
+
+  <div class="section-title">Wochenübersicht</div>
+  <div class="week-grid" id="week-grid"></div>
+
+  <div class="section-title">Urlaubsplanung
+    <span class="count" id="vac-year-nav">
+      <button class="yr-btn" id="vac-prev" aria-label="Vorheriges Jahr">‹</button>
+      <span id="vac-year-label">2026</span>
+      <button class="yr-btn" id="vac-next" aria-label="Nächstes Jahr">›</button>
+    </span>
+  </div>
+
+  <div class="vac-summary" id="vac-summary"></div>
+
+  <div class="vac-entry">
+    <span class="vac-entry-label">Zeitraum eintragen</span>
+    <div class="vac-entry-row">
+      <input type="date" id="vac-from" aria-label="Von">
+      <span class="vac-dash">–</span>
+      <input type="date" id="vac-to" aria-label="Bis">
+      <select id="vac-type">
+        <option value="urlaub">Urlaub</option>
+        <option value="krank">Krank</option>
+      </select>
+      <button class="vac-add-btn" id="vac-add">Eintragen</button>
+      <button class="vac-add-btn clear" id="vac-remove">Entfernen</button>
+    </div>
+    <p class="vac-hint" id="vac-entry-hint">Urlaub wird nur an Arbeitstagen gezählt; Wochenenden im Zeitraum bleiben frei.</p>
+  </div>
+
+  <div class="vac-legend">
+    <span><span class="vl-sw urlaub"></span>Urlaub</span>
+    <span><span class="vl-sw krank"></span>Krank</span>
+    <span><span class="vl-sw today"></span>heute</span>
+    <span class="vac-hint" style="margin:0;">Tag im Kalender anklicken, um ihn zu setzen oder zu entfernen.</span>
+  </div>
+  <div class="vac-calendar" id="vac-calendar"></div>
+
+  <details class="settings">
+    <summary>Einstellungen</summary>
+    <div class="settings-body">
+      <label class="field">
+        <span>Tagessoll (Stunden)</span>
+        <input type="number" id="set-target" min="0" max="24" step="0.25">
+      </label>
+      <div>
+        <div class="wd-chips" id="wd-chips"></div>
+        <p class="set-hint">Arbeitstage — an diesen Tagen gilt das Tagessoll.</p>
+      </div>
+      <div style="border-top:1px solid var(--line); padding-top:14px;">
+        <label class="field"><span>Jahresurlaub (Tage)</span>
+          <input type="number" id="set-vacation-days" min="0" max="366" step="1"></label>
+        <p class="set-hint" style="margin-top:10px;">Dein Jahresanspruch. Bestimmt die verbleibenden Urlaubstage in der Planung.</p>
+      </div>
+      <div style="border-top:1px solid var(--line); padding-top:14px;">
+        <label class="field"><span>Pausenabzug</span>
+          <select id="set-break-mode">
+            <option value="statutory">Gesetzlich (30/45 min)</option>
+            <option value="fixed">Feste Pause</option>
+            <option value="off">Kein Abzug</option>
+          </select>
+        </label>
+        <label class="field" id="break-fixed-row" style="margin-top:12px;"><span>Feste Pause (Minuten)</span>
+          <input type="number" id="set-break-fixed" min="0" max="240" step="5"></label>
+        <p class="set-hint" style="margin-top:10px;" id="break-hint"></p>
+      </div>
+      <div style="border-top:1px solid var(--line); padding-top:14px;">
+        <label class="field"><span>Startsaldo (Stunden)</span>
+          <input type="number" id="set-start-balance" min="-9999" max="9999" step="0.25"></label>
+        <p class="set-hint" style="margin-top:10px;">Vorhandene Über- oder Minusstunden vor dem ersten Tag. Minus mit „−", z. B. −5.</p>
+      </div>
+      <div style="border-top:1px solid var(--line); padding-top:14px;">
+        <label class="field"><span>Dunkles Design</span>
+          <input type="checkbox" id="set-theme-dark" style="width:auto;"></label>
+      </div>
+    </div>
+  </details>
+
+  <div class="section-title">Heute <span class="count" id="today-count-label"></span>
+    <button class="add-entry-btn" id="btn-add-entry"><span>+</span> Eintrag nachtragen</button>
+  </div>
+  <div class="card-list" id="today-list"></div>
+
+  <div class="section-title">Frühere Einträge</div>
+  <div class="card-list" id="history-list"></div>
+
+  <div class="export-bar">
+    <span class="eb-label">Export</span>
+    <button class="eb-btn" id="btn-copy">
+      <span id="copy-icon">⧉</span>
+      <span id="copy-text">In Zwischenablage</span>
+    </button>
+    <button class="eb-btn" id="btn-csv">
+      <span>↓</span>
+      <span>CSV herunterladen</span>
+    </button>
+  </div>
+
+  <div class="data-bar">
+    <div class="db-head">
+      <p class="db-title">Synchronisation über GitHub</p>
+      <div class="db-status local" id="sync-status">
+        <span class="db-dot"></span>
+        <span id="sync-status-text">nicht verbunden</span>
+      </div>
+    </div>
+    <div class="db-actions">
+      <button class="db-btn primary" id="btn-sync-now"><span>⟳</span><span>Jetzt abgleichen</span></button>
+      <button class="db-btn" id="btn-sync-config"><span>⚙</span><span>Einrichten</span></button>
+      <button class="db-btn" id="btn-sync-disconnect" style="display:none;"><span>⏻</span><span>Trennen</span></button>
+    </div>
+    <div class="sync-config" id="sync-config" style="display:none;">
+      <div class="sync-grid">
+        <label class="sync-field"><span>Token (Personal Access Token)</span>
+          <input type="password" id="sync-token" autocomplete="off" placeholder="github_pat_…"></label>
+        <label class="sync-field"><span>Repository (owner/repo)</span>
+          <input type="text" id="sync-repo" autocomplete="off" placeholder="deinname/arbeitszeit-daten"></label>
+        <label class="sync-field"><span>Datei</span>
+          <input type="text" id="sync-path" autocomplete="off" placeholder="daten.json"></label>
+        <label class="sync-field"><span>Branch</span>
+          <input type="text" id="sync-branch" autocomplete="off" placeholder="main"></label>
+      </div>
+      <div class="sync-config-actions">
+        <button class="db-btn primary" id="btn-sync-save"><span>✓</span><span>Verbinden &amp; abgleichen</span></button>
+      </div>
+      <p class="db-hint">Das Token wird nur in diesem Browser gespeichert und nie in deine Daten geschrieben. Lege ein privates Repo an und ein fein abgestuftes Token mit Lese-/Schreibrecht nur auf „Contents" dieses einen Repos.</p>
+    </div>
+    <p class="db-hint" id="sync-hint"></p>
+  </div>
+
+</div>
+
+<div class="modal-overlay" id="editor-overlay">
+  <div class="modal" role="dialog" aria-modal="true">
+    <h3 id="editor-title">Eintrag bearbeiten</h3>
+    <div class="mfield">
+      <label for="edit-date">Datum</label>
+      <input type="date" id="edit-date">
+    </div>
+    <div class="mrow">
+      <div class="mfield">
+        <label for="edit-start">Start</label>
+        <input type="time" id="edit-start">
+      </div>
+      <div class="mfield">
+        <label for="edit-end">Ende</label>
+        <input type="time" id="edit-end">
+      </div>
+    </div>
+    <div class="mfield">
+      <label for="edit-note">Notiz (optional)</label>
+      <input type="text" id="edit-note" placeholder="Woran gearbeitet?">
+    </div>
+    <p class="modal-err" id="editor-err"></p>
+    <div class="modal-actions">
+      <button class="m-btn delete" id="editor-delete" style="display:none;">Löschen</button>
+      <button class="m-btn cancel" id="editor-cancel">Abbrechen</button>
+      <button class="m-btn save" id="editor-save">Speichern</button>
+    </div>
+  </div>
+</div>
+
+<script>
+(function(){
+  var STORAGE_KEY = 'zeiterfassung-data';
+  var data = { entries: [], active: null, marks: [], settings: { target: 8, workdays: [1,1,1,1,1,0,0] } };
+  var tickInterval = null;
+
+  function defaultBreakSettings(){ return { mode:'statutory', fixedMin:30 }; }
+  function freshData(){
+    return {
+      entries: [], active: null, marks: [],
+      settings: { target: 8, workdays: [1,1,1,1,1,0,0], brk: defaultBreakSettings(), startBalance: 0, theme: 'light', vacationDays: 30 }
+    };
+  }
+
+  // Legally/configured REQUIRED break for a given actual working time (minutes).
+  function requiredBreakMin(workedMin){
+    var b = data.settings.brk || defaultBreakSettings();
+    if(b.mode === 'off') return 0;
+    if(b.mode === 'fixed') return workedMin > b.fixedMin ? b.fixedMin : 0;
+    // statutory (Germany): >9h → 45 min, >6h → 30 min
+    if(workedMin > 9*60) return 45;
+    if(workedMin > 6*60) return 30;
+    return 0;
+  }
+  // Break that actually reduces a day, given presence (incl. pauses) and the
+  // minutes the user already logged as pauses. Manual pauses count toward the
+  // required minimum (top-up, not double count).
+  function effectiveBreakMin(presenceMin, loggedPauseMin){
+    var worked = presenceMin - loggedPauseMin;
+    var required = requiredBreakMin(worked);
+    return Math.max(required, loggedPauseMin);
+  }
+  function netFromDay(presenceMin, loggedPauseMin){
+    return Math.max(0, presenceMin - effectiveBreakMin(presenceMin, loggedPauseMin));
+  }
+
+  function ensureDefaults(){
+    if(!data.entries) data.entries = [];
+    if(!data.marks) data.marks = [];
+    if(!data.settings) data.settings = {};
+    if(typeof data.settings.target !== 'number') data.settings.target = 8;
+    if(!Array.isArray(data.settings.workdays) || data.settings.workdays.length !== 7){
+      data.settings.workdays = [1,1,1,1,1,0,0];
+    }
+    if(typeof data.settings.vacationDays !== 'number' || !(data.settings.vacationDays >= 0)) data.settings.vacationDays = 30;
+    var br = data.settings.brk;
+    if(!br || typeof br !== 'object') br = data.settings.brk = defaultBreakSettings();
+    if(['statutory','fixed','off'].indexOf(br.mode) < 0) br.mode = 'statutory';
+    if(typeof br.fixedMin !== 'number' || !(br.fixedMin >= 0)) br.fixedMin = 30;
+    if(typeof data.settings.startBalance !== 'number') data.settings.startBalance = 0;
+    if(data.settings.theme !== 'dark') data.settings.theme = 'light';
+    if(typeof data.updatedAt !== 'number') data.updatedAt = 0;
+    // Migrate entries to carry a pauseMin field.
+    data.entries.forEach(function(e){ if(typeof e.pauseMin !== 'number') e.pauseMin = 0; });
+    // Migrate an in-progress session to the pause-aware shape.
+    if(data.active){
+      if(typeof data.active.pauseMs !== 'number') data.active.pauseMs = 0;
+      if(!('pauseStart' in data.active)) data.active.pauseStart = null;
+    }
+  }
+
+  function pad(n){ return n < 10 ? '0' + n : '' + n; }
+  function fmtHMS(totalSeconds){
+    var h = Math.floor(totalSeconds/3600);
+    var m = Math.floor((totalSeconds%3600)/60);
+    var s = Math.floor(totalSeconds%60);
+    return pad(h)+':'+pad(m)+':'+pad(s);
+  }
+  function fmtHM(totalMinutes){
+    var h = Math.floor(totalMinutes/60);
+    var m = Math.round(totalMinutes%60);
+    return h+'h '+m+'m';
+  }
+  function fmtClock(d){
+    return pad(d.getHours())+':'+pad(d.getMinutes());
+  }
+  function dateKey(d){
+    return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
+  }
+  function startOfWeek(d){
+    var day = (d.getDay()+6)%7;
+    var res = new Date(d);
+    res.setHours(0,0,0,0);
+    res.setDate(res.getDate()-day);
+    return res;
+  }
+
+  var weekdayNames = ['Mo','Di','Mi','Do','Fr','Sa','So'];
+
+  function readLocal(){
+    try{
+      var raw = localStorage.getItem(STORAGE_KEY);
+      if(raw){ data = JSON.parse(raw); return true; }
+    }catch(e){}
+    return false;
+  }
+
+  async function loadData(){
+    if(!readLocal()){ data = freshData(); }
+    ensureDefaults();
+    applyTheme();
+    render();
+    if(data.active){
+      setRunningUI(data.active.note);
+      startTicking();
+    }
+    loadGhConfig();
+    renderSyncUI();
+    if(ghConfigured()){ syncNow(); startGhPoll(); }
+  }
+
+  // Write to localStorage without marking a new change (used when adopting remote state).
+  function persistLocalOnly(){
+    try{ localStorage.setItem(STORAGE_KEY, JSON.stringify(data)); }catch(e){}
+  }
+
+  async function saveData(){
+    data.updatedAt = Date.now(); // mark a local change for sync comparison
+    try{
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+    }catch(e){
+      console.error('Speichern fehlgeschlagen', e);
+    }
+    scheduleGhPush();
+  }
+
+  /* ===================== GitHub-Synchronisation ===================== */
+  var GH_KEY = 'zeiterfassung-sync';
+  var gh = {
+    token:'', owner:'', repo:'', path:'daten.json', branch:'main',
+    sha:null, lastSyncAt:null, status:'off', message:'', busy:false,
+    pushTimer:null, pollTimer:null
+  };
+
+  function loadGhConfig(){
+    try{
+      var raw = localStorage.getItem(GH_KEY);
+      if(raw){
+        var c = JSON.parse(raw);
+        gh.token = c.token || '';
+        gh.owner = c.owner || '';
+        gh.repo = c.repo || '';
+        gh.path = c.path || 'daten.json';
+        gh.branch = c.branch || 'main';
+        gh.lastSyncAt = c.lastSyncAt || null;
+      }
+    }catch(e){}
+  }
+  function saveGhConfig(){
+    try{
+      localStorage.setItem(GH_KEY, JSON.stringify({
+        token: gh.token, owner: gh.owner, repo: gh.repo,
+        path: gh.path, branch: gh.branch, lastSyncAt: gh.lastSyncAt
+      }));
+    }catch(e){}
+  }
+  function ghConfigured(){ return !!(gh.token && gh.owner && gh.repo && gh.path && gh.branch); }
+
+  function utf8ToB64(s){
+    var bytes = new TextEncoder().encode(s), bin = '';
+    for(var i=0;i<bytes.length;i++){ bin += String.fromCharCode(bytes[i]); }
+    return btoa(bin);
+  }
+  function b64ToUtf8(b){
+    b = (b || '').replace(/\s/g,'');
+    if(!b) return '';
+    var binstr = atob(b), bytes = new Uint8Array(binstr.length);
+    for(var i=0;i<binstr.length;i++){ bytes[i] = binstr.charCodeAt(i); }
+    return new TextDecoder().decode(bytes);
+  }
+  function ghPathEncoded(){
+    return gh.path.split('/').map(encodeURIComponent).join('/');
+  }
+  function ghHeaders(){
+    return {
+      'Authorization': 'Bearer ' + gh.token,
+      'Accept': 'application/vnd.github+json',
+      'X-GitHub-Api-Version': '2022-11-28'
+    };
+  }
+  async function ghGetFile(){
+    var url = 'https://api.github.com/repos/' + gh.owner + '/' + gh.repo +
+              '/contents/' + ghPathEncoded() + '?ref=' + encodeURIComponent(gh.branch) + '&_=' + Date.now();
+    var res = await fetch(url, { headers: ghHeaders(), cache: 'no-store' });
+    if(res.status === 404) return { exists:false };
+    if(res.status === 401) throw new Error('Token ungültig oder abgelaufen (401).');
+    if(res.status === 403) throw new Error('Zugriff verweigert oder Limit erreicht (403).');
+    if(!res.ok) throw new Error('GitHub-Fehler ' + res.status + '.');
+    var j = await res.json();
+    var txt = b64ToUtf8(j.content || '');
+    var obj = null;
+    try{ obj = txt ? JSON.parse(txt) : null; }catch(e){ obj = null; }
+    return { exists:true, data:obj, sha:j.sha };
+  }
+  async function ghPutFile(contentStr, sha){
+    var url = 'https://api.github.com/repos/' + gh.owner + '/' + gh.repo + '/contents/' + ghPathEncoded();
+    var body = {
+      message: 'Arbeitszeit-Sync ' + new Date().toISOString(),
+      content: utf8ToB64(contentStr),
+      branch: gh.branch
+    };
+    if(sha) body.sha = sha;
+    var res = await fetch(url, { method:'PUT', headers: ghHeaders(), body: JSON.stringify(body) });
+    if(res.status === 409){ var e = new Error('conflict'); e.conflict = true; throw e; }
+    if(res.status === 401) throw new Error('Token ungültig oder abgelaufen (401).');
+    if(res.status === 404) throw new Error('Repository oder Pfad nicht gefunden (404). Repo und Rechte prüfen.');
+    if(!res.ok) throw new Error('GitHub-Fehler ' + res.status + ' beim Speichern.');
+    var j = await res.json();
+    return j.content.sha;
+  }
+
+  function setGhStatus(status, message){
+    gh.status = status;
+    gh.message = message || '';
+    renderSyncUI();
+  }
+
+  // Replace local state with a remote copy without triggering another push.
+  function adoptRemote(remoteData){
+    data = remoteData;
+    ensureDefaults();
+    persistLocalOnly();
+    applyTheme();
+    stopTicking();
+    if(data.active){ setRunningUI(data.active.note); startTicking(); }
+    else { setIdleUI(); }
+    render();
+  }
+
+  async function syncNow(){
+    if(!ghConfigured()){ setGhStatus('off'); return; }
+    if(gh.busy) return;
+    gh.busy = true;
+    setGhStatus('syncing');
+    try{
+      var remote = await ghGetFile();
+      if(!remote.exists){
+        if(!data.updatedAt) data.updatedAt = Date.now();
+        gh.sha = await ghPutFile(JSON.stringify(data), null);
+      } else {
+        gh.sha = remote.sha;
+        var rU = (remote.data && remote.data.updatedAt) || 0;
+        var lU = data.updatedAt || 0;
+        if(rU > lU){
+          adoptRemote(remote.data);
+        } else if(lU > rU){
+          gh.sha = await ghPutFile(JSON.stringify(data), remote.sha);
+        }
+      }
+      gh.lastSyncAt = Date.now();
+      saveGhConfig();
+      setGhStatus('ok');
+    }catch(e){
+      if(e && e.conflict){
+        // Remote changed between our read and write — re-read and resolve once.
+        try{
+          var r2 = await ghGetFile();
+          if(r2.exists){
+            gh.sha = r2.sha;
+            var rU2 = (r2.data && r2.data.updatedAt) || 0;
+            var lU2 = data.updatedAt || 0;
+            if(rU2 > lU2){ adoptRemote(r2.data); }
+            else { gh.sha = await ghPutFile(JSON.stringify(data), r2.sha); }
+            gh.lastSyncAt = Date.now();
+            saveGhConfig();
+            setGhStatus('ok');
+          } else {
+            setGhStatus('error', 'Abgleich fehlgeschlagen.');
+          }
+        }catch(e2){ setGhStatus('error', (e2 && e2.message) || 'Abgleich fehlgeschlagen.'); }
+      } else {
+        setGhStatus('error', (e && e.message) || 'Abgleich fehlgeschlagen.');
+      }
+    }finally{
+      gh.busy = false;
+    }
+  }
+
+  function scheduleGhPush(){
+    if(!ghConfigured()) return;
+    if(gh.pushTimer) clearTimeout(gh.pushTimer);
+    gh.pushTimer = setTimeout(function(){ syncNow(); }, 2500);
+  }
+  function startGhPoll(){
+    if(gh.pollTimer) clearInterval(gh.pollTimer);
+    gh.pollTimer = setInterval(function(){
+      if(ghConfigured() && document.visibilityState === 'visible' && !isPaused()){ syncNow(); }
+    }, 45000);
+  }
+
+  function fmtSyncTime(ts){
+    if(!ts) return '';
+    var d = new Date(ts);
+    return pad(d.getHours())+':'+pad(d.getMinutes());
+  }
+  function renderSyncUI(){
+    var statusEl = document.getElementById('sync-status');
+    var textEl = document.getElementById('sync-status-text');
+    var hintEl = document.getElementById('sync-hint');
+    var disconnectBtn = document.getElementById('btn-sync-disconnect');
+    var nowBtn = document.getElementById('btn-sync-now');
+    if(!statusEl) return;
+
+    // Prefill config fields (without clobbering what the user is typing)
+    [['sync-token','token'],['sync-repo',null],['sync-path','path'],['sync-branch','branch']].forEach(function(p){
+      var el = document.getElementById(p[0]);
+      if(!el || document.activeElement === el) return;
+      if(p[0] === 'sync-repo'){ el.value = (gh.owner && gh.repo) ? (gh.owner+'/'+gh.repo) : ''; }
+      else { el.value = gh[p[1]] || ''; }
+    });
+
+    var configured = ghConfigured();
+    disconnectBtn.style.display = configured ? '' : 'none';
+    nowBtn.style.display = configured ? '' : 'none';
+
+    var cls = 'db-status ';
+    var txt = '';
+    if(!configured){ cls += 'local'; txt = 'nicht verbunden'; }
+    else if(gh.status === 'syncing'){ cls += 'syncing'; txt = 'wird abgeglichen…'; }
+    else if(gh.status === 'error'){ cls += 'error'; txt = 'Fehler'; }
+    else if(gh.status === 'ok'){ cls += 'ok'; txt = 'synchronisiert ' + (gh.lastSyncAt ? ('· ' + fmtSyncTime(gh.lastSyncAt)) : ''); }
+    else { cls += 'local'; txt = gh.lastSyncAt ? ('zuletzt ' + fmtSyncTime(gh.lastSyncAt)) : 'verbunden'; }
+    statusEl.className = cls;
+    textEl.textContent = txt;
+
+    if(gh.status === 'error' && gh.message){ hintEl.textContent = gh.message; }
+    else if(configured){ hintEl.textContent = gh.owner + '/' + gh.repo + ' · ' + gh.path + ' (' + gh.branch + ')'; }
+    else { hintEl.textContent = 'Noch nicht verbunden — deine Daten liegen nur in diesem Browser. Über „Einrichten" mit einem privaten GitHub-Repo verbinden.'; }
+  }
+
+  function activePausedMs(){
+    if(!data.active) return 0;
+    var p = data.active.pauseMs || 0;
+    if(data.active.pauseStart){ p += Date.now() - data.active.pauseStart; }
+    return p;
+  }
+  function activePauseMinutes(){ return activePausedMs() / 60000; }
+  function isPaused(){ return !!(data.active && data.active.pauseStart); }
+
+  function applyTheme(){
+    if(data.settings && data.settings.theme === 'dark'){
+      document.documentElement.setAttribute('data-theme', 'dark');
+    } else {
+      document.documentElement.removeAttribute('data-theme');
+    }
+  }
+
+  // Worked seconds in the running session, excluding paused time.
+  function currentElapsedSeconds(){
+    if(!data.active) return 0;
+    var ref = data.active.pauseStart ? data.active.pauseStart : Date.now();
+    return Math.max(0, Math.floor((ref - data.active.start - (data.active.pauseMs || 0)) / 1000));
+  }
+
+  function updateDial(){
+    var el = document.getElementById('dial-arc');
+    var seconds = currentElapsedSeconds();
+    var minutesOfHour = (seconds/60) % 60;
+    var frac = data.active ? (minutesOfHour/60) : 0;
+    var circumference = 603;
+    el.setAttribute('stroke-dashoffset', String(circumference * (1-frac)));
+    el.setAttribute('stroke', !data.active ? '#B08D57' : (isPaused() ? '#6B7280' : '#C1666B'));
+  }
+
+  var tickCount = 0;
+  function tick(){
+    document.getElementById('clock-display').textContent = fmtHMS(currentElapsedSeconds());
+    updateDial();
+    if(data.active){ updateLiveStats(); }
+    tickCount++;
+    if(data.active && !isPaused() && tickCount % 15 === 0){ saveData(); }
+  }
+
+  function startTicking(){
+    if(tickInterval) clearInterval(tickInterval);
+    tick();
+    tickInterval = setInterval(tick, 1000);
+  }
+  function stopTicking(){
+    if(tickInterval) clearInterval(tickInterval);
+    tickInterval = null;
+    document.getElementById('clock-display').textContent = '00:00:00';
+    updateDial();
+  }
+
+  function setRunningUI(note){
+    var btn = document.getElementById('punch-btn');
+    btn.className = 'punch-btn stop';
+    document.getElementById('punch-icon').textContent = '■';
+    document.getElementById('punch-text').textContent = 'Ausstempeln';
+    var ni = document.getElementById('note-input');
+    ni.value = note || '';
+    ni.disabled = true;
+    updatePauseUI();
+  }
+  function setIdleUI(){
+    var btn = document.getElementById('punch-btn');
+    btn.className = 'punch-btn start';
+    document.getElementById('punch-icon').textContent = '▶';
+    document.getElementById('punch-text').textContent = 'Einstempeln';
+    document.getElementById('clock-label').textContent = 'bereit';
+    var ni = document.getElementById('note-input');
+    ni.value = '';
+    ni.disabled = false;
+    document.getElementById('pause-btn').style.display = 'none';
+  }
+  function updatePauseUI(){
+    var pb = document.getElementById('pause-btn');
+    if(!data.active){ pb.style.display = 'none'; return; }
+    pb.style.display = '';
+    var paused = isPaused();
+    pb.className = 'pause-btn' + (paused ? ' resumed' : '');
+    document.getElementById('pause-icon').textContent = paused ? '▶' : '❚❚';
+    document.getElementById('pause-text').textContent = paused ? 'Fortsetzen' : 'Pause';
+    var label = document.getElementById('clock-label');
+    if(paused){ label.textContent = 'pausiert'; }
+    else { label.textContent = data.active.note || 'läuft…'; }
+  }
+
+  async function togglePause(){
+    if(!data.active) return;
+    if(data.active.pauseStart){
+      // resume
+      data.active.pauseMs = (data.active.pauseMs || 0) + (Date.now() - data.active.pauseStart);
+      data.active.pauseStart = null;
+    } else {
+      data.active.pauseStart = Date.now();
+    }
+    updatePauseUI();
+    tick();
+    render();
+    await saveData();
+  }
+
+  async function togglePunch(){
+    if(!data.active){
+      var note = document.getElementById('note-input').value.trim();
+      data.active = { start: Date.now(), note: note, pauseMs: 0, pauseStart: null };
+      setRunningUI(note);
+      startTicking();
+    } else {
+      // close any open pause first
+      if(data.active.pauseStart){
+        data.active.pauseMs = (data.active.pauseMs || 0) + (Date.now() - data.active.pauseStart);
+        data.active.pauseStart = null;
+      }
+      var end = Date.now();
+      var start = data.active.start;
+      var pauseMin = (data.active.pauseMs || 0) / 60000;
+      var durationMin = Math.max(0, (end - start) / 60000 - pauseMin); // worked time, excl. pauses
+      data.entries.push({
+        id: 'e' + start,
+        start: start,
+        end: end,
+        note: data.active.note,
+        durationMin: durationMin,
+        pauseMin: pauseMin
+      });
+      data.active = null;
+      setIdleUI();
+      stopTicking();
+      render();
+    }
+    await saveData();
+  }
+
+  async function deleteEntry(id){
+    data.entries = data.entries.filter(function(e){ return e.id !== id; });
+    await saveData();
+    render();
+  }
+
+  function buildPunchCardHTML(entry, editable){
+    var startD = new Date(entry.start);
+    var endD = new Date(entry.end);
+    var pauseTxt = (entry.pauseMin && entry.pauseMin >= 1) ? (' · ' + Math.round(entry.pauseMin) + ' min Pause') : '';
+    var noteHtml = entry.note ? entry.note : '<span style="color:var(--slate);font-style:italic;">ohne Notiz</span>';
+    return '' +
+      '<div class="punch-card" data-id="'+entry.id+'">' +
+        '<div class="punch-left">' +
+          '<div class="punch-times">'+fmtClock(startD)+' – '+fmtClock(endD)+pauseTxt+'</div>' +
+          '<div class="punch-note">'+noteHtml+'</div>' +
+        '</div>' +
+        '<div class="punch-right">' +
+          '<div class="punch-duration">'+fmtHM(entry.durationMin)+'</div>' +
+          (editable ? '<button class="edit-btn" data-edit="'+entry.id+'" aria-label="Eintrag bearbeiten" title="Bearbeiten">✎</button>' : '') +
+          (editable ? '<button class="del-btn" data-del="'+entry.id+'" aria-label="Eintrag löschen" title="Löschen">✕</button>' : '') +
+        '</div>' +
+      '</div>';
+  }
+
+  function wIdx(d){ return (d.getDay()+6)%7; }
+
+  function fmtSigned(hours){
+    var mins = Math.round(Math.abs(hours)*60);
+    if(mins === 0) return '±0h 0m';
+    var sign = hours < 0 ? '−' : '+';
+    return sign + fmtHM(mins);
+  }
+
+  function findMark(key){
+    for(var i=0;i<data.marks.length;i++){ if(data.marks[i].date === key) return data.marks[i]; }
+    return null;
+  }
+
+  // Per calendar day: { presence, logged } minutes (incl. active session on today).
+  // presence = time at work incl. logged pauses; logged = minutes of manual pauses.
+  function aggregateDays(){
+    var now = new Date();
+    var todayKey = dateKey(now);
+    var agg = {};
+    function slot(key){ if(!agg[key]) agg[key] = { presence:0, logged:0 }; return agg[key]; }
+    data.entries.forEach(function(e){
+      var key = dateKey(new Date(e.start));
+      var pause = e.pauseMin || 0;
+      var s = slot(key);
+      s.presence += (e.durationMin + pause); // worked + pause = presence
+      s.logged += pause;
+    });
+    if(data.active){
+      var s2 = slot(todayKey);
+      var pm = activePauseMinutes();
+      s2.presence += currentElapsedSeconds()/60 + pm;
+      s2.logged += pm;
+    }
+    return agg;
+  }
+  // Net worked minutes for one aggregated day.
+  function netForDayAgg(a){ return a ? netFromDay(a.presence, a.logged) : 0; }
+
+  function computeBalance(){
+    var agg = aggregateDays();
+    var now = new Date();
+    var todayKey = dateKey(now);
+    var target = data.settings.target;
+    var workdays = data.settings.workdays;
+    var startBalance = data.settings.startBalance || 0;
+
+    // earliest day we have any data for
+    var keys = Object.keys(agg).concat(data.marks.map(function(m){ return m.date; }));
+    if(keys.length === 0){
+      return { balance: startBalance, urlaub: 0, krank: 0, firstKey: null, hasStart: startBalance !== 0 };
+    }
+    keys.sort();
+    var firstKey = keys[0];
+    var parts = firstKey.split('-');
+    var cursor = new Date(parseInt(parts[0]), parseInt(parts[1])-1, parseInt(parts[2]));
+    cursor.setHours(0,0,0,0);
+    var today = new Date(now); today.setHours(0,0,0,0);
+
+    var balance = startBalance, urlaub = 0, krank = 0;
+    var guard = 0;
+    while(cursor <= today && guard < 4000){
+      guard++;
+      var key = dateKey(cursor);
+      var isToday = key === todayKey;
+      var isWorkday = workdays[wIdx(cursor)] === 1;
+      var mark = findMark(key);
+      var worked = netForDayAgg(agg[key]) / 60; // net hours after break
+
+      if(mark){
+        if(mark.type === 'urlaub') urlaub++; else krank++;
+        // absence on a workday counts as target fulfilled -> 0 difference
+        // on a non-workday it simply contributes nothing
+      } else if(isWorkday){
+        if(isToday){
+          balance += Math.max(0, worked - target); // today can only add overtime, never minus
+        } else {
+          balance += worked - target;
+        }
+      } else {
+        balance += worked; // work on a non-workday = pure overtime
+      }
+      cursor.setDate(cursor.getDate()+1);
+    }
+    return { balance: balance, urlaub: urlaub, krank: krank, firstKey: firstKey, hasStart: startBalance !== 0 };
+  }
+
+  async function addMark(dateStr, type){
+    if(!dateStr) return;
+    var existing = findMark(dateStr);
+    if(existing){
+      existing.type = type; // switch type if already marked
+    } else {
+      data.marks.push({ date: dateStr, type: type });
+    }
+    await saveData();
+    render();
+  }
+
+  async function removeMark(key){
+    data.marks = data.marks.filter(function(m){ return m.date !== key; });
+    await saveData();
+    render();
+  }
+
+  async function updateTarget(val){
+    var n = parseFloat(val);
+    if(isNaN(n) || n < 0) n = 0;
+    if(n > 24) n = 24;
+    data.settings.target = n;
+    await saveData();
+    render();
+  }
+
+  async function toggleWorkday(idx){
+    data.settings.workdays[idx] = data.settings.workdays[idx] === 1 ? 0 : 1;
+    await saveData();
+    render();
+  }
+
+  /* ===== Urlaubsplanung ===== */
+  var vacYear = (new Date()).getFullYear();
+  var vacMonthNames = ['Januar','Februar','März','April','Mai','Juni','Juli','August','September','Oktober','November','Dezember'];
+
+  function parseISO(s){ var p = s.split('-'); return new Date(parseInt(p[0]), parseInt(p[1])-1, parseInt(p[2])); }
+  function isWorkdayDate(d){ return data.settings.workdays[wIdx(d)] === 1; }
+
+  function countMarks(year, type, when){
+    var todayKey = dateKey(new Date());
+    var n = 0;
+    data.marks.forEach(function(m){
+      if(m.type !== type) return;
+      if(parseInt(m.date.slice(0,4)) !== year) return;
+      if(when === 'past' && m.date > todayKey) return;
+      if(when === 'future' && m.date <= todayKey) return;
+      n++;
+    });
+    return n;
+  }
+
+  function onCalendarDayClick(dateStr){
+    var type = document.getElementById('vac-type').value || 'urlaub';
+    var existing = findMark(dateStr);
+    if(existing && existing.type === type){
+      data.marks = data.marks.filter(function(m){ return m.date !== dateStr; });
+    } else if(existing){
+      existing.type = type;
+    } else {
+      data.marks.push({ date: dateStr, type: type });
+    }
+    saveData();
+    render();
+  }
+
+  function applyRange(remove){
+    var fromStr = document.getElementById('vac-from').value;
+    var toStr = document.getElementById('vac-to').value;
+    var type = document.getElementById('vac-type').value || 'urlaub';
+    var hint = document.getElementById('vac-entry-hint');
+    if(!fromStr || !toStr){ hint.textContent = 'Bitte „von" und „bis" wählen.'; return; }
+    var from = parseISO(fromStr), to = parseISO(toStr);
+    if(to < from){ var t = from; from = to; to = t; }
+    var cursor = new Date(from), changed = 0, guard = 0;
+    while(cursor <= to && guard < 1000){
+      guard++;
+      var onlyWork = (type === 'urlaub'); // vacation counts only on workdays; sick can be any day
+      if(!onlyWork || isWorkdayDate(cursor)){
+        var key = dateKey(cursor);
+        var existing = findMark(key);
+        if(remove){
+          if(existing){ data.marks = data.marks.filter(function(m){ return m.date !== key; }); changed++; }
+        } else {
+          if(existing){ existing.type = type; } else { data.marks.push({ date: key, type: type }); }
+          changed++;
+        }
+      }
+      cursor.setDate(cursor.getDate()+1);
+    }
+    saveData();
+    render();
+    hint.textContent = (remove ? 'Entfernt: ' : 'Eingetragen: ') + changed + ' Tag(e).';
+  }
+
+  function buildMonthHTML(year, m){
+    var todayKey = dateKey(new Date());
+    var first = new Date(year, m, 1);
+    var startPad = wIdx(first);
+    var daysInMonth = new Date(year, m+1, 0).getDate();
+    var dow = ['Mo','Di','Mi','Do','Fr','Sa','So'];
+    var cells = dow.map(function(d){ return '<div class="vm-dow">'+d+'</div>'; }).join('');
+    for(var i=0;i<startPad;i++){ cells += '<div class="vm-day pad"></div>'; }
+    for(var day=1; day<=daysInMonth; day++){
+      var d = new Date(year, m, day);
+      var key = dateKey(d);
+      var work = isWorkdayDate(d);
+      var mark = findMark(key);
+      var cls = 'vm-day';
+      if(!work && !mark) cls += ' weekend';
+      if(mark) cls += ' ' + mark.type;
+      if(key === todayKey) cls += ' today';
+      var clickable = work || mark;
+      var attr = clickable ? (' data-cal-day="'+key+'"') : '';
+      cells += '<div class="'+cls+'"'+attr+'>'+day+'</div>';
+    }
+    return '<div class="vac-month"><p class="vm-name">'+vacMonthNames[m]+'</p><div class="vm-grid">'+cells+'</div></div>';
+  }
+
+  function renderVacation(){
+    var labelEl = document.getElementById('vac-year-label');
+    if(labelEl) labelEl.textContent = vacYear;
+    var entitlement = data.settings.vacationDays || 0;
+    var taken = countMarks(vacYear, 'urlaub', 'past');
+    var planned = countMarks(vacYear, 'urlaub', 'future');
+    var remaining = entitlement - (taken + planned);
+    var summ = document.getElementById('vac-summary');
+    if(summ){
+      summ.innerHTML =
+        '<div class="vac-stat"><p class="vs-num">'+entitlement+'</p><p class="vs-lbl">Anspruch</p></div>' +
+        '<div class="vac-stat"><p class="vs-num">'+taken+'</p><p class="vs-lbl">Genommen</p></div>' +
+        '<div class="vac-stat"><p class="vs-num">'+planned+'</p><p class="vs-lbl">Geplant</p></div>' +
+        '<div class="vac-stat accent"><p class="vs-num">'+remaining+'</p><p class="vs-lbl">Verbleibend</p></div>';
+    }
+    var cal = document.getElementById('vac-calendar');
+    if(cal){
+      var html = '';
+      for(var mm=0;mm<12;mm++){ html += buildMonthHTML(vacYear, mm); }
+      cal.innerHTML = html;
+    }
+  }
+
+  function todayTargetHours(){
+    var now = new Date();
+    if(data.settings.workdays[wIdx(now)] !== 1) return 0;
+    return data.settings.target;
+  }
+
+  function updateGoalLine(todayMinutes, todayKey){
+    var el = document.getElementById('goal-line');
+    var targetH = todayTargetHours();
+    if(findMark(todayKey)){ el.className = 'goal-line'; el.textContent = ''; return; }
+    if(targetH <= 0){
+      el.className = 'goal-line';
+      el.textContent = data.active ? 'freier Tag — alles zählt als Plus' : '';
+      return;
+    }
+    var remaining = targetH*60 - todayMinutes;
+    if(remaining > 0.5){
+      el.className = 'goal-line';
+      el.textContent = 'noch ' + fmtHM(remaining) + ' bis zum Soll (' + targetH + ' h)';
+    } else {
+      el.className = 'goal-line done';
+      var over = -remaining;
+      el.textContent = over > 0.5 ? ('Soll erreicht · +' + fmtHM(over)) : 'Soll erreicht — Feierabend';
+    }
+  }
+
+  function updateOverrunWarning(){
+    var el = document.getElementById('overrun-warn');
+    if(!data.active){ el.style.display = 'none'; return; }
+    var spanH = (Date.now() - data.active.start) / 3600000;
+    if(spanH >= 10){
+      el.style.display = '';
+      el.textContent = 'Der Timer läuft seit über ' + Math.floor(spanH) + ' Stunden. Vergessen auszustempeln? Zeit bei Bedarf über ✎ korrigieren.';
+    } else {
+      el.style.display = 'none';
+    }
+  }
+
+  function updateLiveStats(){
+    var now = new Date();
+    var todayKey = dateKey(now);
+    var weekStart = startOfWeek(now);
+    var agg = aggregateDays();
+    var todayAgg = agg[todayKey] || { presence:0, logged:0 };
+    var todayMinutes = netForDayAgg(todayAgg);
+    var todayBreak = Math.round(todayAgg.presence - todayMinutes);
+    var weekMinutes = 0;
+    Object.keys(agg).forEach(function(key){
+      var dp = key.split('-');
+      var dd = new Date(parseInt(dp[0]), parseInt(dp[1])-1, parseInt(dp[2]));
+      if(dd >= weekStart){ weekMinutes += netForDayAgg(agg[key]); }
+    });
+    document.getElementById('stat-today').textContent = fmtHM(todayMinutes);
+    document.getElementById('stat-week').textContent = fmtHM(weekMinutes);
+    var breakNoteEl = document.getElementById('stat-today-break');
+    if(breakNoteEl){ breakNoteEl.textContent = todayBreak > 0 ? ('– '+todayBreak+' min Pause') : ''; }
+
+    updateGoalLine(todayMinutes, todayKey);
+    updateOverrunWarning();
+
+    var bal = computeBalance();
+    var balCard = document.getElementById('balance-card');
+    document.getElementById('bal-value').textContent = fmtSigned(bal.balance);
+    balCard.className = 'balance-card ' + (bal.balance > 0.008 ? 'pos' : (bal.balance < -0.008 ? 'neg' : ''));
+    var balSub = document.getElementById('bal-sub');
+    if(bal.firstKey){
+      var fp = bal.firstKey.split('-');
+      var fd = new Date(parseInt(fp[0]), parseInt(fp[1])-1, parseInt(fp[2]));
+      var label = bal.balance > 0.008 ? 'Überstunden' : (bal.balance < -0.008 ? 'Minusstunden' : 'ausgeglichen');
+      balSub.textContent = label + ' · seit ' + fd.toLocaleDateString('de-DE', { day:'numeric', month:'short', year:'numeric' });
+    } else if(bal.hasStart){
+      balSub.textContent = 'Startsaldo · noch keine Tage erfasst';
+    } else {
+      balSub.textContent = 'Noch keine Daten erfasst.';
+    }
+    document.getElementById('bal-right').innerHTML =
+      '<div class="bal-chip"><p class="bc-num">'+bal.urlaub+'</p><p class="bc-lbl">Urlaub</p></div>' +
+      '<div class="bal-chip"><p class="bc-num">'+bal.krank+'</p><p class="bc-lbl">Krank</p></div>';
+
+    return { agg: agg, todayMinutes: todayMinutes };
+  }
+
+  function render(){
+    var now = new Date();
+    document.getElementById('today-date').textContent = now.toLocaleDateString('de-DE', { weekday:'long', day:'numeric', month:'long' });
+
+    var todayKey = dateKey(now);
+    var weekStart = startOfWeek(now);
+
+    var todayEntries = [];
+    data.entries.forEach(function(e){
+      if(dateKey(new Date(e.start)) === todayKey){ todayEntries.push(e); }
+    });
+
+    var live = updateLiveStats();
+    var agg = live.agg;
+    var todayMinutes = live.todayMinutes;
+    document.getElementById('stat-entries').textContent = String(todayEntries.length + (data.active?1:0));
+    document.getElementById('today-count-label').textContent = todayEntries.length ? '('+todayEntries.length+')' : '';
+
+    // --- Vacation entry defaults ---
+    var vacFrom = document.getElementById('vac-from');
+    if(vacFrom && !vacFrom.value){ vacFrom.value = todayKey; }
+    var vacTo = document.getElementById('vac-to');
+    if(vacTo && !vacTo.value){ vacTo.value = todayKey; }
+
+    // --- Settings state ---
+    var setTarget = document.getElementById('set-target');
+    if(document.activeElement !== setTarget){ setTarget.value = data.settings.target; }
+    var vacDaysEl = document.getElementById('set-vacation-days');
+    if(vacDaysEl && document.activeElement !== vacDaysEl){ vacDaysEl.value = data.settings.vacationDays; }
+    var startBalEl = document.getElementById('set-start-balance');
+    if(startBalEl && document.activeElement !== startBalEl){ startBalEl.value = data.settings.startBalance; }
+    var themeEl = document.getElementById('set-theme-dark');
+    if(themeEl){ themeEl.checked = data.settings.theme === 'dark'; }
+    document.getElementById('wd-chips').innerHTML = weekdayNames.map(function(nm, i){
+      return '<span class="wd-chip '+(data.settings.workdays[i]===1?'on':'')+'" data-wd="'+i+'">'+nm+'</span>';
+    }).join('');
+
+    var br = data.settings.brk;
+    var modeEl = document.getElementById('set-break-mode');
+    if(modeEl && document.activeElement !== modeEl){ modeEl.value = br.mode; }
+    var fixedEl = document.getElementById('set-break-fixed');
+    if(fixedEl && document.activeElement !== fixedEl){ fixedEl.value = br.fixedMin; }
+    document.getElementById('break-fixed-row').style.display = (br.mode === 'fixed') ? '' : 'none';
+    var brHint = document.getElementById('break-hint');
+    if(br.mode === 'statutory') brHint.textContent = 'Von der Tagessumme werden 30 min ab über 6 h und 45 min ab über 9 h abgezogen.';
+    else if(br.mode === 'fixed') brHint.textContent = 'An jedem Tag mit mehr als '+br.fixedMin+' min werden '+br.fixedMin+' min abgezogen.';
+    else brHint.textContent = 'Es wird keine Pause abgezogen — die gesamte erfasste Zeit zählt.';
+
+    todayEntries.sort(function(a,b){ return b.start - a.start; });
+    var todayListEl = document.getElementById('today-list');
+    if(todayEntries.length === 0){
+      todayListEl.innerHTML = '<div class="empty">Noch keine Einträge heute. Stempel dich ein, um loszulegen.</div>';
+    } else {
+      todayListEl.innerHTML = todayEntries.map(function(e){ return buildPunchCardHTML(e, true); }).join('');
+    }
+
+    var historyEntries = data.entries.filter(function(e){ return dateKey(new Date(e.start)) !== todayKey; });
+    historyEntries.sort(function(a,b){ return b.start - a.start; });
+    var historyListEl = document.getElementById('history-list');
+    if(historyEntries.length === 0){
+      historyListEl.innerHTML = '<div class="empty">Noch keine früheren Einträge.</div>';
+    } else {
+      historyListEl.innerHTML = historyEntries.slice(0,30).map(function(e){
+        var d = new Date(e.start);
+        var dateLabel = d.toLocaleDateString('de-DE', { weekday:'short', day:'numeric', month:'short' });
+        return '<div style="font-family:\'IBM Plex Mono\',monospace;font-size:11px;color:var(--slate);margin:12px 0 4px 4px;">'+dateLabel+'</div>' + buildPunchCardHTML(e, true);
+      }).join('');
+    }
+
+    var weekGridEl = document.getElementById('week-grid');
+    var days = [];
+    for(var i=0;i<7;i++){
+      var d = new Date(weekStart);
+      d.setDate(d.getDate()+i);
+      days.push(d);
+    }
+    weekGridEl.innerHTML = days.map(function(d, idx){
+      var key = dateKey(d);
+      var mins = (key === todayKey) ? todayMinutes : netForDayAgg(agg[key]);
+      var fullTicks = Math.floor(mins/60);
+      var hasHalf = (mins%60) >= 15;
+      var isToday = key === todayKey;
+      var isFuture = d > now && !isToday;
+      var mark = findMark(key);
+      var body;
+      if(mark){
+        var badgeLetter = mark.type === 'urlaub' ? 'U' : 'K';
+        body = '<div class="wd-badge '+mark.type+'">'+badgeLetter+'</div>' +
+               '<p class="wd-hours">'+(mark.type==='urlaub'?'Urlaub':'Krank')+'</p>';
+      } else {
+        var ticksHtml = '';
+        if(!isFuture){
+          for(var t=0;t<Math.min(fullTicks,10);t++){ ticksHtml += '<span class="wd-tick"></span>'; }
+          if(hasHalf && fullTicks < 10){ ticksHtml += '<span class="wd-tick half"></span>'; }
+        }
+        body = '<div class="wd-ticks">'+ticksHtml+'</div>' +
+               '<p class="wd-hours">'+(isFuture ? '—' : fmtHM(mins))+'</p>';
+      }
+      return '<div class="week-day '+(isToday?'wd-today':'')+'">' +
+        '<p class="wd-label">'+weekdayNames[idx]+'</p>' + body +
+      '</div>';
+    }).join('');
+
+    renderVacation();
+  }
+
+  function fmtDateISO(d){
+    return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
+  }
+  function fmtTimeFull(d){
+    return pad(d.getHours())+':'+pad(d.getMinutes())+':'+pad(d.getSeconds());
+  }
+  function decimalHours(min){
+    return (min/60).toFixed(2).replace('.', ',');
+  }
+
+  function buildRows(){
+    var rows = data.entries.slice().sort(function(a,b){ return a.start - b.start; });
+    var header = ['Datum','Start','Ende','Dauer (Stunden)','Dauer (h:m)','Notiz'];
+    var out = [header];
+    rows.forEach(function(e){
+      var s = new Date(e.start);
+      var en = new Date(e.end);
+      out.push([
+        fmtDateISO(s),
+        fmtTimeFull(s),
+        fmtTimeFull(en),
+        decimalHours(e.durationMin),
+        fmtHM(e.durationMin),
+        e.note || ''
+      ]);
+    });
+    return out;
+  }
+
+  function csvEscape(v){
+    v = String(v);
+    if(/[";\n]/.test(v)){ v = '"' + v.replace(/"/g,'""') + '"'; }
+    return v;
+  }
+
+  function exportCSV(){
+    var rows = buildRows();
+    if(rows.length <= 1){ alert('Noch keine Einträge zum Exportieren.'); return; }
+    var csv = rows.map(function(r){ return r.map(csvEscape).join(';'); }).join('\r\n');
+    var blob = new Blob(['\ufeff' + csv], { type:'text/csv;charset=utf-8;' });
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    a.href = url;
+    a.download = 'arbeitszeit-' + fmtDateISO(new Date()) + '.csv';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  }
+
+  async function copyTSV(){
+    var rows = buildRows();
+    if(rows.length <= 1){ alert('Noch keine Einträge zum Kopieren.'); return; }
+    var tsv = rows.map(function(r){ return r.join('\t'); }).join('\n');
+    var icon = document.getElementById('copy-icon');
+    var text = document.getElementById('copy-text');
+    try{
+      await navigator.clipboard.writeText(tsv);
+    }catch(e){
+      var ta = document.createElement('textarea');
+      ta.value = tsv;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      try{ document.execCommand('copy'); }catch(err){}
+      document.body.removeChild(ta);
+    }
+    icon.textContent = '✓';
+    icon.className = 'eb-check';
+    text.textContent = 'Kopiert!';
+    setTimeout(function(){
+      icon.textContent = '⧉';
+      icon.className = '';
+      text.textContent = 'In Zwischenablage';
+    }, 1800);
+  }
+
+  /* --- GitHub sync --- */
+  document.getElementById('btn-sync-config').addEventListener('click', function(){
+    var panel = document.getElementById('sync-config');
+    panel.style.display = (panel.style.display === 'none') ? 'block' : 'none';
+    renderSyncUI();
+  });
+  document.getElementById('btn-sync-now').addEventListener('click', function(){ syncNow(); });
+  document.getElementById('btn-sync-save').addEventListener('click', function(){
+    var repoRaw = (document.getElementById('sync-repo').value || '').trim().replace(/^https?:\/\/github\.com\//,'').replace(/\.git$/,'');
+    var parts = repoRaw.split('/').filter(Boolean);
+    if(parts.length < 2){ setGhStatus('error', 'Repository im Format owner/repo angeben.'); return; }
+    gh.token = (document.getElementById('sync-token').value || '').trim();
+    gh.owner = parts[0];
+    gh.repo = parts[1];
+    gh.path = (document.getElementById('sync-path').value || 'daten.json').trim() || 'daten.json';
+    gh.branch = (document.getElementById('sync-branch').value || 'main').trim() || 'main';
+    if(!gh.token){ setGhStatus('error', 'Bitte ein Token eingeben.'); return; }
+    gh.sha = null;
+    saveGhConfig();
+    document.getElementById('sync-config').style.display = 'none';
+    renderSyncUI();
+    syncNow();
+    startGhPoll();
+  });
+  document.getElementById('btn-sync-disconnect').addEventListener('click', function(){
+    if(!confirm('GitHub-Verbindung trennen? Das Token wird aus diesem Browser entfernt. Deine erfassten Daten bleiben lokal erhalten.')) return;
+    gh.token=''; gh.owner=''; gh.repo=''; gh.sha=null; gh.status='off'; gh.lastSyncAt=null;
+    if(gh.pollTimer){ clearInterval(gh.pollTimer); gh.pollTimer=null; }
+    try{ localStorage.removeItem(GH_KEY); }catch(e){}
+    renderSyncUI();
+  });
+
+  document.getElementById('btn-csv').addEventListener('click', exportCSV);
+  document.getElementById('btn-copy').addEventListener('click', copyTSV);
+  document.getElementById('vac-add').addEventListener('click', function(){ applyRange(false); });
+  document.getElementById('vac-remove').addEventListener('click', function(){ applyRange(true); });
+  document.getElementById('vac-prev').addEventListener('click', function(){ vacYear--; renderVacation(); });
+  document.getElementById('vac-next').addEventListener('click', function(){ vacYear++; renderVacation(); });
+  document.getElementById('set-target').addEventListener('change', function(){
+    updateTarget(this.value);
+  });
+  document.getElementById('set-vacation-days').addEventListener('change', function(){
+    var n = parseInt(this.value, 10);
+    if(isNaN(n) || n < 0) n = 0; if(n > 366) n = 366;
+    this.value = n;
+    data.settings.vacationDays = n;
+    saveData();
+    render();
+  });
+  document.getElementById('set-start-balance').addEventListener('change', function(){
+    var n = parseFloat((this.value+'').replace(',', '.').replace('−','-'));
+    if(isNaN(n)) n = 0;
+    if(n > 9999) n = 9999; if(n < -9999) n = -9999;
+    data.settings.startBalance = n;
+    this.value = n;
+    saveData();
+    render();
+  });
+  document.getElementById('set-theme-dark').addEventListener('change', function(){
+    data.settings.theme = this.checked ? 'dark' : 'light';
+    applyTheme();
+    saveData();
+  });
+
+  /* --- Break settings --- */
+  document.getElementById('set-break-mode').addEventListener('change', function(){
+    data.settings.brk.mode = this.value;
+    saveData();
+    render();
+  });
+  document.getElementById('set-break-fixed').addEventListener('change', function(){
+    var n = parseInt(this.value, 10);
+    if(isNaN(n) || n < 0) n = 0;
+    if(n > 240) n = 240;
+    this.value = n;
+    data.settings.brk.fixedMin = n;
+    saveData();
+    render();
+  });
+
+  document.addEventListener('click', function(ev){
+    var unmark = ev.target.getAttribute && ev.target.getAttribute('data-unmark');
+    if(unmark){ removeMark(unmark); return; }
+    var wd = ev.target.getAttribute && ev.target.getAttribute('data-wd');
+    if(wd !== null && wd !== undefined && ev.target.classList.contains('wd-chip')){
+      toggleWorkday(parseInt(wd)); return;
+    }
+    var cal = ev.target.getAttribute && ev.target.getAttribute('data-cal-day');
+    if(cal){ onCalendarDayClick(cal); return; }
+  });
+
+  document.getElementById('punch-btn').addEventListener('click', togglePunch);
+  document.getElementById('pause-btn').addEventListener('click', togglePause);
+
+  /* --- Entry editor (edit times / add a forgotten day) --- */
+  var editingId = null;
+
+  function findEntry(id){
+    for(var i=0;i<data.entries.length;i++){ if(data.entries[i].id === id) return data.entries[i]; }
+    return null;
+  }
+
+  function openEditor(entry){
+    document.getElementById('editor-err').textContent = '';
+    if(entry){
+      editingId = entry.id;
+      document.getElementById('editor-title').textContent = 'Eintrag bearbeiten';
+      var s = new Date(entry.start), e = new Date(entry.end);
+      document.getElementById('edit-date').value = dateKey(s);
+      document.getElementById('edit-start').value = pad(s.getHours())+':'+pad(s.getMinutes());
+      document.getElementById('edit-end').value = pad(e.getHours())+':'+pad(e.getMinutes());
+      document.getElementById('edit-note').value = entry.note || '';
+      document.getElementById('editor-delete').style.display = '';
+    } else {
+      editingId = null;
+      document.getElementById('editor-title').textContent = 'Eintrag nachtragen';
+      document.getElementById('edit-date').value = dateKey(new Date());
+      document.getElementById('edit-start').value = '09:00';
+      document.getElementById('edit-end').value = '17:00';
+      document.getElementById('edit-note').value = '';
+      document.getElementById('editor-delete').style.display = 'none';
+    }
+    document.getElementById('editor-overlay').classList.add('open');
+  }
+
+  function closeEditor(){
+    document.getElementById('editor-overlay').classList.remove('open');
+    editingId = null;
+  }
+
+  function tsFrom(dateStr, timeStr){
+    var dp = dateStr.split('-'), tp = timeStr.split(':');
+    return new Date(+dp[0], +dp[1]-1, +dp[2], +tp[0], +tp[1], 0, 0).getTime();
+  }
+
+  async function saveEditor(){
+    var dateStr = document.getElementById('edit-date').value;
+    var startStr = document.getElementById('edit-start').value;
+    var endStr = document.getElementById('edit-end').value;
+    var note = document.getElementById('edit-note').value.trim();
+    var err = document.getElementById('editor-err');
+    if(!dateStr || !startStr || !endStr){ err.textContent = 'Bitte Datum, Start und Ende ausfüllen.'; return; }
+    var start = tsFrom(dateStr, startStr);
+    var end = tsFrom(dateStr, endStr);
+    if(isNaN(start) || isNaN(end)){ err.textContent = 'Ungültige Eingabe.'; return; }
+    if(end <= start){ err.textContent = 'Das Ende muss nach dem Start liegen (gleicher Tag).'; return; }
+    var span = (end - start) / 60000;
+    if(editingId){
+      var entry = findEntry(editingId);
+      if(entry){
+        var pause = entry.pauseMin || 0;
+        if(pause > span) pause = 0; // guard: span shortened below the logged pause
+        entry.start = start; entry.end = end; entry.note = note;
+        entry.pauseMin = pause;
+        entry.durationMin = Math.max(0, span - pause);
+      }
+    } else {
+      data.entries.push({ id:'e'+start+'-'+Math.floor(Math.random()*100000), start:start, end:end, note:note, durationMin:span, pauseMin:0 });
+    }
+    await saveData();
+    closeEditor();
+    render();
+  }
+
+  document.getElementById('btn-add-entry').addEventListener('click', function(){ openEditor(null); });
+  document.getElementById('editor-cancel').addEventListener('click', closeEditor);
+  document.getElementById('editor-save').addEventListener('click', saveEditor);
+  document.getElementById('editor-delete').addEventListener('click', function(){
+    if(editingId){ var id = editingId; closeEditor(); deleteEntry(id); }
+  });
+  document.getElementById('editor-overlay').addEventListener('click', function(ev){
+    if(ev.target === this){ closeEditor(); }
+  });
+
+  window.addEventListener('pagehide', function(){ if(data.active){ saveData(); } });
+  document.addEventListener('visibilitychange', function(){
+    if(document.visibilityState === 'hidden' && data.active){ saveData(); }
+    if(document.visibilityState === 'visible' && ghConfigured()){ syncNow(); }
+  });
+  window.addEventListener('online', function(){ if(ghConfigured()){ syncNow(); } });
+  document.addEventListener('click', function(ev){
+    var delId = ev.target.getAttribute && ev.target.getAttribute('data-del');
+    if(delId){ deleteEntry(delId); return; }
+    var editId = ev.target.getAttribute && ev.target.getAttribute('data-edit');
+    if(editId){ var ent = findEntry(editId); if(ent){ openEditor(ent); } }
+  });
+
+  setInterval(function(){ if(!data.active) render(); }, 60000);
+
+  loadData();
+})();
+</script>
+</body>
+</html>
