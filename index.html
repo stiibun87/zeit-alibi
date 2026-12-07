@@ -307,6 +307,30 @@
     text-transform:uppercase; color:var(--slate); margin:5px 0 0;
   }
 
+  /* Missing-bookings banner */
+  .missing-banner{
+    margin-top:1rem; padding:14px 16px; border-radius:12px;
+    background:var(--bg-warn, #F9EEDA); border:1px solid #E6C77A;
+  }
+  :root[data-theme="dark"] .missing-banner{ background:#2E2616; border-color:#5A4A22; }
+  .mb-head{ display:flex; align-items:center; gap:8px; margin-bottom:10px; }
+  .mb-title{ font-family:'IBM Plex Sans', sans-serif; font-size:14px; font-weight:500; color:#7A5A12; }
+  :root[data-theme="dark"] .mb-title{ color:#E3BE6A; }
+  .mb-list{ display:flex; flex-direction:column; gap:6px; }
+  .mb-row{
+    display:flex; align-items:center; justify-content:space-between; gap:10px;
+    background:var(--card); border:1px solid var(--line); border-radius:8px; padding:8px 12px;
+  }
+  .mb-date{ font-size:14px; color:var(--ink); }
+  .mb-actions{ display:flex; gap:6px; flex-shrink:0; }
+  .mb-btn{
+    font-family:'IBM Plex Sans', sans-serif; font-size:12px; font-weight:500;
+    border-radius:7px; padding:5px 11px; cursor:pointer; border:1px solid var(--line);
+    background:transparent; color:var(--ink-soft);
+  }
+  .mb-btn.add{ border-color:var(--brass); color:var(--brass-dark); }
+  .mb-btn:hover{ background:var(--paper-2); }
+
   /* Absence bar */
   .absence-bar{
     display:flex; align-items:center; gap:10px; flex-wrap:wrap;
@@ -680,6 +704,13 @@
     <div class="bal-right" id="bal-right"></div>
   </div>
 
+  <div class="missing-banner" id="missing-banner" style="display:none;">
+    <div class="mb-head">
+      <span class="mb-title" id="mb-title"></span>
+    </div>
+    <div class="mb-list" id="mb-list"></div>
+  </div>
+
   <div class="summary">
     <div class="metric">
       <p class="m-label">Heute</p>
@@ -912,6 +943,7 @@
     }
     if(typeof data.settings.vacationDays !== 'number' || !(data.settings.vacationDays >= 0)) data.settings.vacationDays = 30;
     if(typeof data.settings.bundesland !== 'string') data.settings.bundesland = '';
+    if(!Array.isArray(data.ignoredDays)) data.ignoredDays = [];
     var br = data.settings.brk;
     if(!br || typeof br !== 'object') br = data.settings.brk = defaultBreakSettings();
     if(['statutory','fixed','off'].indexOf(br.mode) < 0) br.mode = 'statutory';
@@ -1841,6 +1873,59 @@
     }).join('');
 
     renderVacation();
+    renderMissing();
+  }
+
+  /* ===== Hinweis auf vergessene Buchungen ===== */
+  function computeMissingDays(){
+    var out = [];
+    var now = new Date();
+    var agg = aggregateDays();
+    var ignored = data.ignoredDays || [];
+    var keys = Object.keys(agg).concat(data.marks.map(function(m){ return m.date; }));
+    var firstKey = keys.length ? keys.sort()[0] : null;
+    if(!firstKey) return out; // nothing tracked yet → nothing to remind about
+    for(var i = 1; i <= 14; i++){ // yesterday back through 14 days
+      var d = new Date(now); d.setDate(d.getDate() - i);
+      var key = dateKey(d);
+      if(key < firstKey) continue;
+      if(data.settings.workdays[wIdx(d)] !== 1) continue;
+      if(isHoliday(d)) continue;
+      if(findMark(key)) continue;
+      if(agg[key]) continue;
+      if(ignored.indexOf(key) >= 0) continue;
+      out.push(key);
+    }
+    out.sort();
+    return out;
+  }
+
+  function renderMissing(){
+    var banner = document.getElementById('missing-banner');
+    if(!banner) return;
+    var days = computeMissingDays();
+    if(days.length === 0){ banner.style.display = 'none'; return; }
+    banner.style.display = '';
+    document.getElementById('mb-title').textContent = '⚠ ' + days.length + (days.length === 1 ? ' Arbeitstag ohne Buchung' : ' Arbeitstage ohne Buchung');
+    document.getElementById('mb-list').innerHTML = days.map(function(key){
+      var p = key.split('-');
+      var d = new Date(parseInt(p[0]), parseInt(p[1])-1, parseInt(p[2]));
+      var label = d.toLocaleDateString('de-DE', { weekday:'long', day:'numeric', month:'long' });
+      return '<div class="mb-row">' +
+        '<span class="mb-date">'+label+'</span>' +
+        '<span class="mb-actions">' +
+          '<button class="mb-btn add" data-missing-day="'+key+'">Nachtragen</button>' +
+          '<button class="mb-btn" data-ignore-day="'+key+'">Ignorieren</button>' +
+        '</span>' +
+      '</div>';
+    }).join('');
+  }
+
+  async function ignoreDay(key){
+    if(!data.ignoredDays) data.ignoredDays = [];
+    if(data.ignoredDays.indexOf(key) < 0) data.ignoredDays.push(key);
+    await saveData();
+    render();
   }
 
   function fmtDateISO(d){
@@ -2022,6 +2107,10 @@
     }
     var cal = ev.target.getAttribute && ev.target.getAttribute('data-cal-day');
     if(cal){ onCalendarDayClick(cal); return; }
+    var miss = ev.target.getAttribute && ev.target.getAttribute('data-missing-day');
+    if(miss){ openEditor(null, miss); return; }
+    var ign = ev.target.getAttribute && ev.target.getAttribute('data-ignore-day');
+    if(ign){ ignoreDay(ign); return; }
   });
 
   document.getElementById('punch-btn').addEventListener('click', togglePunch);
@@ -2035,7 +2124,7 @@
     return null;
   }
 
-  function openEditor(entry){
+  function openEditor(entry, presetDate){
     document.getElementById('editor-err').textContent = '';
     if(entry){
       editingId = entry.id;
@@ -2049,7 +2138,7 @@
     } else {
       editingId = null;
       document.getElementById('editor-title').textContent = 'Eintrag nachtragen';
-      document.getElementById('edit-date').value = dateKey(new Date());
+      document.getElementById('edit-date').value = presetDate || dateKey(new Date());
       document.getElementById('edit-start').value = '09:00';
       document.getElementById('edit-end').value = '17:00';
       document.getElementById('edit-note').value = '';
