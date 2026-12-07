@@ -21,6 +21,8 @@
     --line:#DFD8C8;
     --holiday-bg:#E7F1FB;
     --holiday-fg:#185FA5;
+    --ausgleich-bg:#EDE9F6;
+    --ausgleich-fg:#5B4AA6;
     --on-gold:#1B2430;
     --panel:#1B2430;
     --panel-text:#F7F3EC;
@@ -42,6 +44,8 @@
     --panel-text:#ECE7DC;
     --holiday-bg:#1D2A3A;
     --holiday-fg:#85B7EB;
+    --ausgleich-bg:#262138;
+    --ausgleich-fg:#B3A7E6;
   }
   /* Always-dark panels keep a fixed dark background + light text in both modes */
   .header{ --ink:var(--panel); --paper:var(--panel-text); --card:rgba(255,255,255,0.1); }
@@ -417,6 +421,7 @@
   .wd-badge.urlaub{ background:#EAF0EB; color:#3F5E46; }
   .wd-badge.krank{ background:#F6E9E9; color:#8A4144; }
   .wd-badge.holiday{ background:var(--holiday-bg); color:var(--holiday-fg); }
+  .wd-badge.ausgleich{ background:var(--ausgleich-bg); color:var(--ausgleich-fg); }
 
   /* Vacation planner */
   #vac-year-nav{ display:inline-flex; align-items:center; gap:10px; }
@@ -457,6 +462,7 @@
   .vl-sw.urlaub{ background:var(--brass); }
   .vl-sw.krank{ background:var(--rust); }
   .vl-sw.holiday{ background:var(--holiday-fg); }
+  .vl-sw.ausgleich{ background:var(--ausgleich-fg); }
   .vl-sw.today{ background:transparent; border:2px solid var(--ink); }
 
   .vac-calendar{ display:grid; grid-template-columns:repeat(4, 1fr); gap:14px; }
@@ -477,6 +483,7 @@
   .vm-day.urlaub{ background:var(--brass); color:var(--on-gold); font-weight:500; }
   .vm-day.krank{ background:var(--rust); color:#fff; font-weight:500; }
   .vm-day.holiday{ background:var(--holiday-bg); color:var(--holiday-fg); font-weight:500; }
+  .vm-day.ausgleich{ background:var(--ausgleich-bg); color:var(--ausgleich-fg); font-weight:500; }
   .vm-day.today{ border-color:var(--ink); border-width:2px; }
 
   @media (max-width:860px){ .vac-calendar{ grid-template-columns:repeat(3,1fr); } .vac-summary{ grid-template-columns:repeat(2,1fr); } }
@@ -749,16 +756,18 @@
       <select id="vac-type">
         <option value="urlaub">Urlaub</option>
         <option value="krank">Krank</option>
+        <option value="ausgleich">Ausgleich</option>
       </select>
       <button class="vac-add-btn" id="vac-add">Eintragen</button>
       <button class="vac-add-btn clear" id="vac-remove">Entfernen</button>
     </div>
-    <p class="vac-hint" id="vac-entry-hint">Urlaub wird nur an Arbeitstagen gezählt; Wochenenden im Zeitraum bleiben frei.</p>
+    <p class="vac-hint" id="vac-entry-hint">Urlaub und Ausgleich gelten nur an Arbeitstagen (Wochenenden/Feiertage bleiben frei). Ein Ausgleichstag baut Überstunden ab — er zieht die Sollzeit vom Konto ab.</p>
   </div>
 
   <div class="vac-legend">
     <span><span class="vl-sw urlaub"></span>Urlaub</span>
     <span><span class="vl-sw krank"></span>Krank</span>
+    <span><span class="vl-sw ausgleich"></span>Ausgleich</span>
     <span><span class="vl-sw holiday"></span>Feiertag</span>
     <span><span class="vl-sw today"></span>heute</span>
     <span class="vac-hint" style="margin:0;">Tag im Kalender anklicken, um ihn zu setzen oder zu entfernen.</span>
@@ -1445,12 +1454,12 @@
     data.marks.forEach(function(m){ daySet[m.date] = true; });
     var keys = Object.keys(daySet).filter(function(k){ return k <= todayKey; });
     if(keys.length === 0){
-      return { balance: startBalance, urlaub: 0, krank: 0, firstKey: null, hasStart: startBalance !== 0 };
+      return { balance: startBalance, urlaub: 0, krank: 0, ausgleich: 0, firstKey: null, hasStart: startBalance !== 0 };
     }
     keys.sort();
     var firstKey = keys[0];
 
-    var balance = startBalance, urlaub = 0, krank = 0;
+    var balance = startBalance, urlaub = 0, krank = 0, ausgleich = 0;
     keys.forEach(function(key){
       var parts = key.split('-');
       var d = new Date(parseInt(parts[0]), parseInt(parts[1])-1, parseInt(parts[2]));
@@ -1461,8 +1470,13 @@
       var worked = netForDayAgg(agg[key]) / 60; // net hours after break
 
       if(mark){
-        if(mark.type === 'urlaub') urlaub++; else krank++;
-        return; // absence is neutral for the balance
+        if(mark.type === 'urlaub'){ urlaub++; }
+        else if(mark.type === 'ausgleich'){
+          ausgleich++;
+          if(isWorkday && !holiday) balance -= target; // comp day: spend overtime
+        }
+        else { krank++; }
+        return;
       }
       if(holiday){
         balance += worked; // holiday: no target; working it counts as overtime
@@ -1476,7 +1490,7 @@
         balance += worked; // work on a non-workday = pure overtime
       }
     });
-    return { balance: balance, urlaub: urlaub, krank: krank, firstKey: firstKey, hasStart: startBalance !== 0 };
+    return { balance: balance, urlaub: urlaub, krank: krank, ausgleich: ausgleich, firstKey: firstKey, hasStart: startBalance !== 0 };
   }
 
   async function addMark(dateStr, type){
@@ -1606,7 +1620,7 @@
     var cursor = new Date(from), changed = 0, guard = 0;
     while(cursor <= to && guard < 1000){
       guard++;
-      var onlyWork = (type === 'urlaub'); // vacation counts only on workdays, never on holidays
+      var onlyWork = (type === 'urlaub' || type === 'ausgleich'); // only on workdays, never on holidays
       if(!onlyWork || (isWorkdayDate(cursor) && !isHoliday(cursor))){
         var key = dateKey(cursor);
         var existing = findMark(key);
@@ -1758,7 +1772,8 @@
     }
     document.getElementById('bal-right').innerHTML =
       '<div class="bal-chip"><p class="bc-num">'+bal.urlaub+'</p><p class="bc-lbl">Urlaub</p></div>' +
-      '<div class="bal-chip"><p class="bc-num">'+bal.krank+'</p><p class="bc-lbl">Krank</p></div>';
+      '<div class="bal-chip"><p class="bc-num">'+bal.krank+'</p><p class="bc-lbl">Krank</p></div>' +
+      '<div class="bal-chip"><p class="bc-num">'+(bal.ausgleich||0)+'</p><p class="bc-lbl">Ausgleich</p></div>';
 
     return { agg: agg, todayMinutes: todayMinutes };
   }
@@ -1852,9 +1867,10 @@
       var hol = holidayName(d);
       var body;
       if(mark){
-        var badgeLetter = mark.type === 'urlaub' ? 'U' : 'K';
+        var badgeLetter = mark.type === 'urlaub' ? 'U' : (mark.type === 'ausgleich' ? 'A' : 'K');
+        var markLabel = mark.type === 'urlaub' ? 'Urlaub' : (mark.type === 'ausgleich' ? 'Ausgleich' : 'Krank');
         body = '<div class="wd-badge '+mark.type+'">'+badgeLetter+'</div>' +
-               '<p class="wd-hours">'+(mark.type==='urlaub'?'Urlaub':'Krank')+'</p>';
+               '<p class="wd-hours">'+markLabel+'</p>';
       } else if(hol){
         body = '<div class="wd-badge holiday" title="'+hol+'">F</div>' +
                '<p class="wd-hours">frei</p>';
