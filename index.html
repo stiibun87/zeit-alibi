@@ -1405,46 +1405,45 @@
     var workdays = data.settings.workdays;
     var startBalance = data.settings.startBalance || 0;
 
-    // earliest day we have any data for
-    var keys = Object.keys(agg).concat(data.marks.map(function(m){ return m.date; }));
+    // Only days that actually have data count: days with a time entry, or days
+    // marked as Urlaub/Krank. Workdays you never tracked are ignored, so they
+    // never pile up as phantom minus hours.
+    var daySet = {};
+    Object.keys(agg).forEach(function(k){ daySet[k] = true; });
+    data.marks.forEach(function(m){ daySet[m.date] = true; });
+    var keys = Object.keys(daySet).filter(function(k){ return k <= todayKey; });
     if(keys.length === 0){
       return { balance: startBalance, urlaub: 0, krank: 0, firstKey: null, hasStart: startBalance !== 0 };
     }
     keys.sort();
     var firstKey = keys[0];
-    var parts = firstKey.split('-');
-    var cursor = new Date(parseInt(parts[0]), parseInt(parts[1])-1, parseInt(parts[2]));
-    cursor.setHours(0,0,0,0);
-    var today = new Date(now); today.setHours(0,0,0,0);
 
     var balance = startBalance, urlaub = 0, krank = 0;
-    var guard = 0;
-    while(cursor <= today && guard < 4000){
-      guard++;
-      var key = dateKey(cursor);
+    keys.forEach(function(key){
+      var parts = key.split('-');
+      var d = new Date(parseInt(parts[0]), parseInt(parts[1])-1, parseInt(parts[2]));
       var isToday = key === todayKey;
-      var isWorkday = workdays[wIdx(cursor)] === 1;
-      var holiday = isHoliday(cursor);
+      var isWorkday = workdays[wIdx(d)] === 1;
+      var holiday = isHoliday(d);
       var mark = findMark(key);
       var worked = netForDayAgg(agg[key]) / 60; // net hours after break
 
       if(mark){
         if(mark.type === 'urlaub') urlaub++; else krank++;
-        // absence on a workday counts as target fulfilled -> 0 difference
-        // on a non-workday it simply contributes nothing
-      } else if(holiday){
-        balance += worked; // public holiday: no target; working it counts as overtime
+        return; // absence is neutral for the balance
+      }
+      if(holiday){
+        balance += worked; // holiday: no target; working it counts as overtime
       } else if(isWorkday){
         if(isToday){
           balance += Math.max(0, worked - target); // today can only add overtime, never minus
         } else {
-          balance += worked - target;
+          balance += worked - target; // a tracked workday below target = minus, above = plus
         }
       } else {
         balance += worked; // work on a non-workday = pure overtime
       }
-      cursor.setDate(cursor.getDate()+1);
-    }
+    });
     return { balance: balance, urlaub: urlaub, krank: krank, firstKey: firstKey, hasStart: startBalance !== 0 };
   }
 
