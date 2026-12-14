@@ -551,6 +551,14 @@
     border:1px solid var(--line);
     box-shadow:0 20px 0 -1px var(--paper), 0 20px 0 0 var(--line), 0 -20px 0 -1px var(--paper), 0 -20px 0 0 var(--line);
   }
+  .punch-card.live{ border-color:var(--rust); border-left-width:3px; }
+  .punch-card.live.paused{ border-color:var(--slate); }
+  .live-badge{
+    display:inline-block; font-family:'IBM Plex Mono', monospace; font-size:10.5px; letter-spacing:0.06em;
+    text-transform:uppercase; color:#fff; background:var(--rust); border-radius:999px; padding:1px 8px; margin-left:6px;
+    vertical-align:1px;
+  }
+  .punch-card.live.paused .live-badge{ background:var(--slate); }
   .punch-left{ display:flex; flex-direction:column; gap:3px; min-width:0; }
   .punch-times{
     font-family:'IBM Plex Mono', monospace;
@@ -1307,7 +1315,7 @@
   function tick(){
     document.getElementById('clock-display').textContent = fmtHMS(currentElapsedSeconds());
     updateDial();
-    if(data.active){ updateLiveStats(); }
+    if(data.active){ updateLiveStats(); updateLiveCard(); }
     tickCount++;
     if(data.active && !isPaused() && tickCount % 15 === 0){ saveData(); }
   }
@@ -1381,6 +1389,7 @@
       data.active = { start: Date.now(), note: note, pauseMs: 0, pauseStart: null };
       setRunningUI(note);
       startTicking();
+      render();
     } else {
       // close any open pause first
       if(data.active.pauseStart){
@@ -1430,6 +1439,38 @@
           (editable ? '<button class="del-btn" data-del="'+entry.id+'" aria-label="Eintrag löschen" title="Löschen">✕</button>' : '') +
         '</div>' +
       '</div>';
+  }
+
+  // Running session shown as a card in "Heute" (updated every second by tick()).
+  function buildLiveCardHTML(){
+    var a = data.active;
+    var paused = isPaused();
+    var pm = Math.round(activePauseMinutes());
+    var pauseTxt = pm >= 1 ? (' · ' + pm + ' min Pause') : '';
+    var noteHtml = a.note ? a.note : '<span style="color:var(--slate);font-style:italic;">ohne Notiz</span>';
+    return '' +
+      '<div class="punch-card live'+(paused?' paused':'')+'" id="live-card">' +
+        '<div class="punch-left">' +
+          '<div class="punch-times">'+fmtClock(new Date(a.start))+' – <span id="live-state">'+(paused?'pausiert':'läuft')+'</span><span id="live-pause">'+pauseTxt+'</span>' +
+            '<span class="live-badge" id="live-badge">'+(paused?'Pause':'live')+'</span></div>' +
+          '<div class="punch-note">'+noteHtml+'</div>' +
+        '</div>' +
+        '<div class="punch-right">' +
+          '<div class="punch-duration" id="live-duration">'+fmtHM(currentElapsedSeconds()/60)+'</div>' +
+          '<button class="edit-btn" data-edit="'+ACTIVE_ID+'" aria-label="Beginn korrigieren" title="Beginn korrigieren">✎</button>' +
+        '</div>' +
+      '</div>';
+  }
+  function updateLiveCard(){
+    var card = document.getElementById('live-card');
+    if(!card || !data.active) return;
+    var paused = isPaused();
+    card.classList.toggle('paused', paused);
+    document.getElementById('live-state').textContent = paused ? 'pausiert' : 'läuft';
+    document.getElementById('live-badge').textContent = paused ? 'Pause' : 'live';
+    var pm = Math.round(activePauseMinutes());
+    document.getElementById('live-pause').textContent = pm >= 1 ? (' · ' + pm + ' min Pause') : '';
+    document.getElementById('live-duration').textContent = fmtHM(currentElapsedSeconds()/60);
   }
 
   function wIdx(d){ return (d.getDay()+6)%7; }
@@ -1827,7 +1868,8 @@
     var agg = live.agg;
     var todayMinutes = live.todayMinutes;
     document.getElementById('stat-entries').textContent = String(todayEntries.length + (data.active?1:0));
-    document.getElementById('today-count-label').textContent = todayEntries.length ? '('+todayEntries.length+')' : '';
+    var todayCount = todayEntries.length + (data.active ? 1 : 0);
+    document.getElementById('today-count-label').textContent = todayCount ? '('+todayCount+')' : '';
 
     // --- Vacation entry defaults ---
     var vacFrom = document.getElementById('vac-from');
@@ -1863,10 +1905,11 @@
 
     todayEntries.sort(function(a,b){ return b.start - a.start; });
     var todayListEl = document.getElementById('today-list');
-    if(todayEntries.length === 0){
+    var liveHtml = data.active ? buildLiveCardHTML() : '';
+    if(todayEntries.length === 0 && !data.active){
       todayListEl.innerHTML = '<div class="empty">Noch keine Einträge heute. Stempel dich ein, um loszulegen.</div>';
     } else {
-      todayListEl.innerHTML = todayEntries.map(function(e){ return buildPunchCardHTML(e, true); }).join('');
+      todayListEl.innerHTML = liveHtml + todayEntries.map(function(e){ return buildPunchCardHTML(e, true); }).join('');
     }
 
     var historyEntries = data.entries.filter(function(e){ return dateKey(new Date(e.start)) !== todayKey; });
@@ -2363,6 +2406,7 @@
     var delId = ev.target.getAttribute && ev.target.getAttribute('data-del');
     if(delId){ deleteEntry(delId); return; }
     var editId = ev.target.getAttribute && ev.target.getAttribute('data-edit');
+    if(editId === ACTIVE_ID){ openEditor(ACTIVE_ID); return; }
     if(editId){ var ent = findEntry(editId); if(ent){ openEditor(ent); } }
   });
 
