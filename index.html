@@ -1441,7 +1441,7 @@
       '</div>';
   }
 
-  // Running session shown as a card in "Heute" (updated every second by tick()).
+  // Running session shown as a card in "Heute" (status/pause updated by tick(); the duration lives in the clock above).
   function buildLiveCardHTML(){
     var a = data.active;
     var paused = isPaused();
@@ -1456,7 +1456,6 @@
           '<div class="punch-note">'+noteHtml+'</div>' +
         '</div>' +
         '<div class="punch-right">' +
-          '<div class="punch-duration" id="live-duration">'+fmtHM(currentElapsedSeconds()/60)+'</div>' +
           '<button class="edit-btn" data-edit="'+ACTIVE_ID+'" aria-label="Beginn korrigieren" title="Beginn korrigieren">✎</button>' +
         '</div>' +
       '</div>';
@@ -1470,7 +1469,6 @@
     document.getElementById('live-badge').textContent = paused ? 'Pause' : 'live';
     var pm = Math.round(activePauseMinutes());
     document.getElementById('live-pause').textContent = pm >= 1 ? (' · ' + pm + ' min Pause') : '';
-    document.getElementById('live-duration').textContent = fmtHM(currentElapsedSeconds()/60);
   }
 
   function wIdx(d){ return (d.getDay()+6)%7; }
