@@ -512,6 +512,14 @@
     font-weight:400;
   }
 
+  .section-title.collapsible{ cursor:pointer; user-select:none; }
+  .section-title.collapsible:hover .chev{ color:var(--brass); }
+  .section-title .chev{
+    font-size:13px; color:var(--slate); display:inline-block;
+    transition:transform .15s ease; align-self:center;
+  }
+  .section-title.collapsed .chev{ transform:rotate(-90deg); }
+
   /* Punch card list */
   .card-list{ display:flex; flex-direction:column; gap:10px; }
   .punch-card{
@@ -835,7 +843,9 @@
   </div>
   <div class="card-list" id="today-list"></div>
 
-  <div class="section-title">Frühere Einträge</div>
+  <div class="section-title collapsible" id="history-toggle" role="button" tabindex="0" aria-expanded="true" aria-controls="history-list">
+    <span class="chev">▼</span>Frühere Einträge <span class="count" id="history-count-label"></span>
+  </div>
   <div class="card-list" id="history-list"></div>
 
   <div class="export-bar">
@@ -1850,6 +1860,8 @@
     var historyEntries = data.entries.filter(function(e){ return dateKey(new Date(e.start)) !== todayKey; });
     historyEntries.sort(function(a,b){ return b.start - a.start; });
     var historyListEl = document.getElementById('history-list');
+    var hc = document.getElementById('history-count-label');
+    hc.textContent = historyEntries.length ? ('· ' + historyEntries.length + (historyEntries.length > 30 ? ' (letzte 30 angezeigt)' : '')) : '';
     if(historyEntries.length === 0){
       historyListEl.innerHTML = '<div class="empty">Noch keine früheren Einträge.</div>';
     } else {
@@ -2287,6 +2299,29 @@
   }
 
   document.getElementById('btn-add-entry').addEventListener('click', function(){ openEditor(null); });
+
+  /* Collapsible "Frühere Einträge" — state is a per-device view preference (not synced). */
+  var HISTORY_KEY = 'zeit-history-collapsed';
+  function applyHistoryCollapsed(collapsed){
+    var t = document.getElementById('history-toggle');
+    t.classList.toggle('collapsed', collapsed);
+    t.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+    document.getElementById('history-list').style.display = collapsed ? 'none' : '';
+  }
+  function toggleHistory(){
+    var collapsed = !document.getElementById('history-toggle').classList.contains('collapsed');
+    try { localStorage.setItem(HISTORY_KEY, collapsed ? '1' : '0'); } catch(e){}
+    applyHistoryCollapsed(collapsed);
+  }
+  (function(){
+    var v = null;
+    try { v = localStorage.getItem(HISTORY_KEY); } catch(e){}
+    applyHistoryCollapsed(v === null ? true : v === '1');
+  })();
+  document.getElementById('history-toggle').addEventListener('click', toggleHistory);
+  document.getElementById('history-toggle').addEventListener('keydown', function(ev){
+    if(ev.key === 'Enter' || ev.key === ' '){ ev.preventDefault(); toggleHistory(); }
+  });
   document.getElementById('start-fix-btn').addEventListener('click', function(){ openEditor(ACTIVE_ID); });
   document.getElementById('edit-date').addEventListener('change', function(){
     // New entry moved to a past day: suggest an end time again.
