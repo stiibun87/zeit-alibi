@@ -138,6 +138,12 @@
     color:#A9B2C3; min-height:1px; text-align:center;
   }
   .goal-line.done{ color:var(--moss); }
+  .start-fix{
+    background:none; border:none; cursor:pointer; padding:2px 6px;
+    font-family:'IBM Plex Mono', monospace; font-size:12px; letter-spacing:0.03em;
+    color:#A9B2C3; text-decoration:underline; text-underline-offset:3px;
+  }
+  .start-fix:hover{ color:var(--brass); }
   .overrun-warn{
     font-size:13px; color:#F0C3A0;
     background:rgba(193,102,107,0.18); border:1px solid rgba(193,102,107,0.4);
@@ -596,6 +602,7 @@
   .modal .mfield input:focus{ outline:none; border-color:var(--brass); }
   .modal .mrow{ display:flex; gap:12px; }
   .modal .mrow .mfield{ flex:1; }
+  .modal-hint{ color:var(--slate); font-size:12.5px; margin:-4px 0 12px; line-height:1.45; }
   .modal-err{ color:var(--rust); font-size:13px; margin:0 0 12px; min-height:1px; }
   .modal-actions{ display:flex; align-items:center; gap:10px; margin-top:6px; }
   .m-btn{
@@ -700,6 +707,7 @@
         <span id="pause-text">Pause</span>
       </button>
     </div>
+    <button id="start-fix-btn" class="start-fix" style="display:none;">Beginn korrigieren</button>
   </div>
 
   <div class="balance-card" id="balance-card">
@@ -893,7 +901,8 @@
         <input type="time" id="edit-end">
       </div>
     </div>
-    <div class="mfield">
+    <p class="modal-hint" id="editor-hint" style="display:none;"></p>
+    <div class="mfield" id="edit-note-field">
       <label for="edit-note">Notiz (optional)</label>
       <input type="text" id="edit-note" placeholder="Woran gearbeitet?">
     </div>
@@ -1301,6 +1310,7 @@
     var ni = document.getElementById('note-input');
     ni.value = note || '';
     ni.disabled = true;
+    document.getElementById('start-fix-btn').style.display = '';
     updatePauseUI();
   }
   function setIdleUI(){
@@ -1313,6 +1323,7 @@
     ni.value = '';
     ni.disabled = false;
     document.getElementById('pause-btn').style.display = 'none';
+    document.getElementById('start-fix-btn').style.display = 'none';
   }
   function updatePauseUI(){
     var pb = document.getElementById('pause-btn');
@@ -2140,9 +2151,41 @@
     return null;
   }
 
+  var ACTIVE_ID = '__active__';
+  var END_HINT = 'Ende leer lassen, wenn du heute noch arbeitest — die Stechuhr läuft dann ab der Startzeit weiter.';
+
+  function setEditorMode(mode){
+    // mode: 'edit' | 'new' | 'active'
+    var dateEl = document.getElementById('edit-date');
+    var endField = document.getElementById('edit-end').parentNode;
+    var hint = document.getElementById('editor-hint');
+    dateEl.disabled = (mode === 'active');
+    endField.style.display = (mode === 'active') ? 'none' : '';
+    document.getElementById('edit-note-field').style.display = (mode === 'active') ? 'none' : '';
+    if(mode === 'active'){
+      hint.textContent = 'Die laufende Sitzung beginnt dann zu dieser Uhrzeit. Pausen bleiben erhalten.';
+      hint.style.display = '';
+    } else if(mode === 'new' && !data.active){
+      hint.textContent = END_HINT;
+      hint.style.display = '';
+    } else {
+      hint.style.display = 'none';
+    }
+  }
+
   function openEditor(entry, presetDate){
     document.getElementById('editor-err').textContent = '';
-    if(entry){
+    if(entry === ACTIVE_ID){
+      if(!data.active) return;
+      editingId = ACTIVE_ID;
+      document.getElementById('editor-title').textContent = 'Beginn korrigieren';
+      var as = new Date(data.active.start);
+      document.getElementById('edit-date').value = dateKey(as);
+      document.getElementById('edit-start').value = pad(as.getHours())+':'+pad(as.getMinutes());
+      document.getElementById('edit-end').value = '';
+      document.getElementById('editor-delete').style.display = 'none';
+      setEditorMode('active');
+    } else if(entry){
       editingId = entry.id;
       document.getElementById('editor-title').textContent = 'Eintrag bearbeiten';
       var s = new Date(entry.start), e = new Date(entry.end);
@@ -2151,14 +2194,19 @@
       document.getElementById('edit-end').value = pad(e.getHours())+':'+pad(e.getMinutes());
       document.getElementById('edit-note').value = entry.note || '';
       document.getElementById('editor-delete').style.display = '';
+      setEditorMode('edit');
     } else {
       editingId = null;
       document.getElementById('editor-title').textContent = 'Eintrag nachtragen';
-      document.getElementById('edit-date').value = presetDate || dateKey(new Date());
+      var d = presetDate || dateKey(new Date());
+      var isToday = (d === dateKey(new Date()));
+      document.getElementById('edit-date').value = d;
       document.getElementById('edit-start').value = '09:00';
-      document.getElementById('edit-end').value = '17:00';
-      document.getElementById('edit-note').value = '';
+      // Today without a running session: leave the end open by default (forgot to clock in).
+      document.getElementById('edit-end').value = (isToday && !data.active) ? '' : '17:00';
+      document.getElementById('edit-note').value = document.getElementById('note-input').value.trim();
       document.getElementById('editor-delete').style.display = 'none';
+      setEditorMode('new');
     }
     document.getElementById('editor-overlay').classList.add('open');
   }
@@ -2179,10 +2227,46 @@
     var endStr = document.getElementById('edit-end').value;
     var note = document.getElementById('edit-note').value.trim();
     var err = document.getElementById('editor-err');
-    if(!dateStr || !startStr || !endStr){ err.textContent = 'Bitte Datum, Start und Ende ausfüllen.'; return; }
+    var now = Date.now();
+    var todayStr = dateKey(new Date());
+
+    // Correct the start of the running session.
+    if(editingId === ACTIVE_ID){
+      if(!data.active){ closeEditor(); return; }
+      if(!startStr){ err.textContent = 'Bitte eine Startzeit angeben.'; return; }
+      var newStart = tsFrom(dateStr, startStr);
+      if(isNaN(newStart)){ err.textContent = 'Ungültige Eingabe.'; return; }
+      var ref = data.active.pauseStart || now;
+      if(newStart >= ref - (data.active.pauseMs || 0)){ err.textContent = 'Der Beginn muss vor der bisher gearbeiteten Zeit liegen.'; return; }
+      data.active.start = newStart;
+      await saveData();
+      closeEditor();
+      tick();
+      render();
+      return;
+    }
+
+    if(!dateStr || !startStr){ err.textContent = 'Bitte Datum und Start ausfüllen.'; return; }
     var start = tsFrom(dateStr, startStr);
+    if(isNaN(start)){ err.textContent = 'Ungültige Eingabe.'; return; }
+
+    // No end given: clock in retroactively (only for today, new entries).
+    if(!endStr){
+      if(editingId){ err.textContent = 'Bitte ein Ende angeben.'; return; }
+      if(dateStr !== todayStr){ err.textContent = 'Ohne Ende geht es nur für heute — für frühere Tage bitte ein Ende angeben.'; return; }
+      if(data.active){ err.textContent = 'Es läuft bereits eine Sitzung. Nutze dort „Beginn korrigieren".'; return; }
+      if(start >= now){ err.textContent = 'Die Startzeit liegt in der Zukunft.'; return; }
+      data.active = { start: start, note: note, pauseMs: 0, pauseStart: null };
+      setRunningUI(note);
+      startTicking();
+      await saveData();
+      closeEditor();
+      render();
+      return;
+    }
+
     var end = tsFrom(dateStr, endStr);
-    if(isNaN(start) || isNaN(end)){ err.textContent = 'Ungültige Eingabe.'; return; }
+    if(isNaN(end)){ err.textContent = 'Ungültige Eingabe.'; return; }
     if(end <= start){ err.textContent = 'Das Ende muss nach dem Start liegen (gleicher Tag).'; return; }
     var span = (end - start) / 60000;
     if(editingId){
@@ -2203,6 +2287,13 @@
   }
 
   document.getElementById('btn-add-entry').addEventListener('click', function(){ openEditor(null); });
+  document.getElementById('start-fix-btn').addEventListener('click', function(){ openEditor(ACTIVE_ID); });
+  document.getElementById('edit-date').addEventListener('change', function(){
+    // New entry moved to a past day: suggest an end time again.
+    if(editingId === null && this.value !== dateKey(new Date()) && !document.getElementById('edit-end').value){
+      document.getElementById('edit-end').value = '17:00';
+    }
+  });
   document.getElementById('editor-cancel').addEventListener('click', closeEditor);
   document.getElementById('editor-save').addEventListener('click', saveEditor);
   document.getElementById('editor-delete').addEventListener('click', function(){
