@@ -527,6 +527,24 @@
   }
   .section-title.collapsed .chev{ transform:rotate(-90deg); }
 
+  /* History groups (Monat > KW) */
+  .hgrp.month{ margin-bottom:8px; }
+  .hgrp-head{
+    display:flex; align-items:center; gap:10px; cursor:pointer; user-select:none;
+    border-radius:10px; padding:10px 12px;
+  }
+  .hgrp-head:hover .chev{ color:var(--brass); }
+  .hgrp-head .chev{ font-size:11px; color:var(--slate); display:inline-block; transition:transform .15s ease; width:12px; }
+  .hgrp-head.collapsed .chev{ transform:rotate(-90deg); }
+  .hgrp-head.month{ background:var(--card); border:1px solid var(--line); }
+  .hgrp-head.month .hgrp-title{ font-family:'Fraunces', serif; font-size:16px; font-weight:600; }
+  .hgrp-head.week{ padding:8px 12px 6px 22px; }
+  .hgrp-head.week .hgrp-title{ font-family:'IBM Plex Mono', monospace; font-size:12.5px; color:var(--ink-soft); letter-spacing:0.03em; }
+  .hgrp-range{ color:var(--slate); margin-left:6px; }
+  .hgrp-meta{ margin-left:auto; font-family:'IBM Plex Mono', monospace; font-size:11.5px; color:var(--slate); }
+  .hgrp.week > .hgrp-body{ padding-left:22px; display:flex; flex-direction:column; gap:10px; }
+  .hday-label{ font-family:'IBM Plex Mono', monospace; font-size:11px; color:var(--slate); margin:8px 0 -4px 4px; }
+
   /* Punch card list */
   .card-list{ display:flex; flex-direction:column; gap:10px; }
   .punch-card{
@@ -1471,6 +1489,80 @@
     document.getElementById('live-pause').textContent = pm >= 1 ? (' · ' + pm + ' min Pause') : '';
   }
 
+  /* ===== Frühere Einträge: gruppiert nach Monat > Kalenderwoche > Tag ===== */
+  var HIST_GROUPS_KEY = 'zeit-history-groups';
+  var monthNamesLong = ['Januar','Februar','März','April','Mai','Juni','Juli','August','September','Oktober','November','Dezember'];
+  function isoWeekInfo(d){
+    // ISO 8601: week with the year's first Thursday is KW 1.
+    var t = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+    t.setDate(t.getDate() + 3 - ((t.getDay()+6)%7));
+    var wy = t.getFullYear();
+    var firstThu = new Date(wy, 0, 4);
+    firstThu.setDate(firstThu.getDate() + 3 - ((firstThu.getDay()+6)%7));
+    var week = 1 + Math.round((t - firstThu) / (7*86400000));
+    return { year: wy, week: week };
+  }
+  function loadHistGroups(){
+    try { return JSON.parse(localStorage.getItem(HIST_GROUPS_KEY) || '{}') || {}; } catch(e){ return {}; }
+  }
+  function saveHistGroups(st){
+    try { localStorage.setItem(HIST_GROUPS_KEY, JSON.stringify(st)); } catch(e){}
+  }
+  function groupHeadHTML(level, key, open, title, meta){
+    return '<div class="hgrp-head '+level+(open?'':' collapsed')+'" data-grp="'+key+'" role="button" tabindex="0" aria-expanded="'+(open?'true':'false')+'">' +
+      '<span class="chev">▼</span><span class="hgrp-title">'+title+'</span><span class="hgrp-meta">'+meta+'</span></div>';
+  }
+  function buildHistoryHTML(entries, agg){
+    // entries are sorted newest first
+    var st = loadHistGroups();
+    var months = [], mIdx = {};
+    entries.forEach(function(e){
+      var d = new Date(e.start);
+      var mk = 'm' + d.getFullYear() + '-' + pad(d.getMonth()+1);
+      var wi = isoWeekInfo(d);
+      var wk = mk + '-w' + wi.year + '-' + pad(wi.week);
+      var dk = dateKey(d);
+      if(!(mk in mIdx)){ mIdx[mk] = months.length; months.push({ key:mk, date:d, weeks:[], wIdx:{} }); }
+      var m = months[mIdx[mk]];
+      if(!(wk in m.wIdx)){ m.wIdx[wk] = m.weeks.length; m.weeks.push({ key:wk, info:wi, date:d, days:[], dIdx:{} }); }
+      var w = m.weeks[m.wIdx[wk]];
+      if(!(dk in w.dIdx)){ w.dIdx[dk] = w.days.length; w.days.push({ key:dk, date:d, entries:[] }); }
+      w.days[w.dIdx[dk]].entries.push(e);
+    });
+    function sumDays(days){ var t = 0; days.forEach(function(dy){ t += netForDayAgg(agg[dy.key]); }); return t; }
+    function countEntries(days){ var c = 0; days.forEach(function(dy){ c += dy.entries.length; }); return c; }
+    function meta(days){ var c = countEntries(days); return fmtHM(sumDays(days)) + ' netto · ' + c + (c === 1 ? ' Eintrag' : ' Einträge'); }
+    return months.map(function(m, mi){
+      var allDays = []; m.weeks.forEach(function(w){ allDays = allDays.concat(w.days); });
+      var mOpen = (m.key in st) ? st[m.key] : (mi === 0);
+      var html = '<div class="hgrp month">' +
+        groupHeadHTML('month', m.key, mOpen, monthNamesLong[m.date.getMonth()] + ' ' + m.date.getFullYear(), meta(allDays)) +
+        '<div class="hgrp-body"'+(mOpen?'':' style="display:none;"')+'>';
+      html += m.weeks.map(function(w, wi){
+        var mon = startOfWeek(w.date), sun = addDays(mon, 6);
+        var range = mon.getDate() + '.' + (mon.getMonth() !== sun.getMonth() ? (mon.getMonth()+1) + '.' : '') + '–' + sun.getDate() + '.' + (sun.getMonth()+1) + '.';
+        var wOpen = (w.key in st) ? st[w.key] : (mi === 0 && wi === 0);
+        return '<div class="hgrp week">' +
+          groupHeadHTML('week', w.key, wOpen, 'KW ' + w.info.week + ' <span class="hgrp-range">' + range + '</span>', meta(w.days)) +
+          '<div class="hgrp-body"'+(wOpen?'':' style="display:none;"')+'>' +
+          w.days.map(function(dy){
+            var dateLabel = dy.date.toLocaleDateString('de-DE', { weekday:'short', day:'numeric', month:'short' });
+            return '<div class="hday-label">'+dateLabel+'</div>' + dy.entries.map(function(e){ return buildPunchCardHTML(e, true); }).join('');
+          }).join('') +
+          '</div></div>';
+      }).join('');
+      return html + '</div></div>';
+    }).join('');
+  }
+  function toggleHistGroup(head){
+    var key = head.getAttribute('data-grp');
+    var open = head.classList.contains('collapsed'); // was collapsed -> open now
+    head.classList.toggle('collapsed', !open);
+    head.setAttribute('aria-expanded', open ? 'true' : 'false');
+    head.nextElementSibling.style.display = open ? '' : 'none';
+    var st = loadHistGroups(); st[key] = open; saveHistGroups(st);
+  }
+
   function wIdx(d){ return (d.getDay()+6)%7; }
 
   function fmtSigned(hours){
@@ -1914,15 +2006,11 @@
     historyEntries.sort(function(a,b){ return b.start - a.start; });
     var historyListEl = document.getElementById('history-list');
     var hc = document.getElementById('history-count-label');
-    hc.textContent = historyEntries.length ? ('· ' + historyEntries.length + (historyEntries.length > 30 ? ' (letzte 30 angezeigt)' : '')) : '';
+    hc.textContent = historyEntries.length ? ('· ' + historyEntries.length) : '';
     if(historyEntries.length === 0){
       historyListEl.innerHTML = '<div class="empty">Noch keine früheren Einträge.</div>';
     } else {
-      historyListEl.innerHTML = historyEntries.slice(0,30).map(function(e){
-        var d = new Date(e.start);
-        var dateLabel = d.toLocaleDateString('de-DE', { weekday:'short', day:'numeric', month:'short' });
-        return '<div style="font-family:\'IBM Plex Mono\',monospace;font-size:11px;color:var(--slate);margin:12px 0 4px 4px;">'+dateLabel+'</div>' + buildPunchCardHTML(e, true);
-      }).join('');
+      historyListEl.innerHTML = buildHistoryHTML(historyEntries, agg);
     }
 
     var weekGridEl = document.getElementById('week-grid');
@@ -2376,6 +2464,10 @@
       });
     }
   }
+  document.getElementById('history-list').addEventListener('keydown', function(ev){
+    var h = ev.target.closest && ev.target.closest('[data-grp]');
+    if(h && (ev.key === 'Enter' || ev.key === ' ')){ ev.preventDefault(); toggleHistGroup(h); }
+  });
   makeCollapsible('history-toggle', 'history-list', 'zeit-history-collapsed', true);
   makeCollapsible('cal-toggle', 'cal-body', 'zeit-calendar-collapsed', true);
   document.getElementById('start-fix-btn').addEventListener('click', function(){ openEditor(ACTIVE_ID); });
@@ -2401,6 +2493,8 @@
   });
   window.addEventListener('online', function(){ if(ghConfigured()){ syncNow(); } });
   document.addEventListener('click', function(ev){
+    var grpHead = ev.target.closest && ev.target.closest('[data-grp]');
+    if(grpHead){ toggleHistGroup(grpHead); return; }
     var delId = ev.target.getAttribute && ev.target.getAttribute('data-del');
     if(delId){ deleteEntry(delId); return; }
     var editId = ev.target.getAttribute && ev.target.getAttribute('data-edit');
