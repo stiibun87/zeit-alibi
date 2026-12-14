@@ -513,7 +513,14 @@
   }
 
   .section-title.collapsible{ cursor:pointer; user-select:none; }
-  .section-title.collapsible:hover .chev{ color:var(--brass); }
+  .collapsible:hover .chev{ color:var(--brass); }
+  .cal-toggle{
+    background:none; border:none; padding:4px 0; margin:14px 0 10px; cursor:pointer;
+    font-family:'IBM Plex Mono', monospace; font-size:12px; letter-spacing:0.06em; text-transform:uppercase;
+    color:var(--slate); display:flex; align-items:center; gap:8px;
+  }
+  .cal-toggle .chev{ font-size:11px; color:var(--slate); display:inline-block; transition:transform .15s ease; }
+  .cal-toggle.collapsed .chev{ transform:rotate(-90deg); }
   .section-title .chev{
     font-size:13px; color:var(--slate); display:inline-block;
     transition:transform .15s ease; align-self:center;
@@ -753,6 +760,11 @@
   <div class="section-title">Wochenübersicht</div>
   <div class="week-grid" id="week-grid"></div>
 
+  <div class="section-title">Heute <span class="count" id="today-count-label"></span>
+    <button class="add-entry-btn" id="btn-add-entry"><span>+</span> Eintrag nachtragen</button>
+  </div>
+  <div class="card-list" id="today-list"></div>
+
   <div class="section-title">Urlaubsplanung
     <span class="count" id="vac-year-nav">
       <button class="yr-btn" id="vac-prev" aria-label="Vorheriges Jahr">‹</button>
@@ -780,6 +792,10 @@
     <p class="vac-hint" id="vac-entry-hint">Urlaub und Ausgleich gelten nur an Arbeitstagen (Wochenenden/Feiertage bleiben frei). Ein Ausgleichstag baut Überstunden ab — er zieht die Sollzeit vom Konto ab.</p>
   </div>
 
+  <button class="cal-toggle collapsible" id="cal-toggle" aria-expanded="true" aria-controls="cal-body">
+    <span class="chev">▼</span>Jahreskalender
+  </button>
+  <div id="cal-body">
   <div class="vac-legend">
     <span><span class="vl-sw urlaub"></span>Urlaub</span>
     <span><span class="vl-sw krank"></span>Krank</span>
@@ -789,6 +805,12 @@
     <span class="vac-hint" style="margin:0;">Tag im Kalender anklicken, um ihn zu setzen oder zu entfernen.</span>
   </div>
   <div class="vac-calendar" id="vac-calendar"></div>
+  </div>
+
+  <div class="section-title collapsible" id="history-toggle" role="button" tabindex="0" aria-expanded="true" aria-controls="history-list">
+    <span class="chev">▼</span>Frühere Einträge <span class="count" id="history-count-label"></span>
+  </div>
+  <div class="card-list" id="history-list"></div>
 
   <details class="settings">
     <summary>Einstellungen</summary>
@@ -837,16 +859,6 @@
       </div>
     </div>
   </details>
-
-  <div class="section-title">Heute <span class="count" id="today-count-label"></span>
-    <button class="add-entry-btn" id="btn-add-entry"><span>+</span> Eintrag nachtragen</button>
-  </div>
-  <div class="card-list" id="today-list"></div>
-
-  <div class="section-title collapsible" id="history-toggle" role="button" tabindex="0" aria-expanded="true" aria-controls="history-list">
-    <span class="chev">▼</span>Frühere Einträge <span class="count" id="history-count-label"></span>
-  </div>
-  <div class="card-list" id="history-list"></div>
 
   <div class="export-bar">
     <span class="eb-label">Export</span>
@@ -2300,28 +2312,31 @@
 
   document.getElementById('btn-add-entry').addEventListener('click', function(){ openEditor(null); });
 
-  /* Collapsible "Frühere Einträge" — state is a per-device view preference (not synced). */
-  var HISTORY_KEY = 'zeit-history-collapsed';
-  function applyHistoryCollapsed(collapsed){
-    var t = document.getElementById('history-toggle');
-    t.classList.toggle('collapsed', collapsed);
-    t.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
-    document.getElementById('history-list').style.display = collapsed ? 'none' : '';
-  }
-  function toggleHistory(){
-    var collapsed = !document.getElementById('history-toggle').classList.contains('collapsed');
-    try { localStorage.setItem(HISTORY_KEY, collapsed ? '1' : '0'); } catch(e){}
-    applyHistoryCollapsed(collapsed);
-  }
-  (function(){
+  /* Collapsible sections — state is a per-device view preference (not synced). */
+  function makeCollapsible(toggleId, bodyId, storageKey, defaultCollapsed){
+    var t = document.getElementById(toggleId), body = document.getElementById(bodyId);
+    function apply(collapsed){
+      t.classList.toggle('collapsed', collapsed);
+      t.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+      body.style.display = collapsed ? 'none' : '';
+    }
+    function toggle(){
+      var collapsed = !t.classList.contains('collapsed');
+      try { localStorage.setItem(storageKey, collapsed ? '1' : '0'); } catch(e){}
+      apply(collapsed);
+    }
     var v = null;
-    try { v = localStorage.getItem(HISTORY_KEY); } catch(e){}
-    applyHistoryCollapsed(v === null ? true : v === '1');
-  })();
-  document.getElementById('history-toggle').addEventListener('click', toggleHistory);
-  document.getElementById('history-toggle').addEventListener('keydown', function(ev){
-    if(ev.key === 'Enter' || ev.key === ' '){ ev.preventDefault(); toggleHistory(); }
-  });
+    try { v = localStorage.getItem(storageKey); } catch(e){}
+    apply(v === null ? defaultCollapsed : v === '1');
+    t.addEventListener('click', toggle);
+    if(t.tagName !== 'BUTTON'){
+      t.addEventListener('keydown', function(ev){
+        if(ev.key === 'Enter' || ev.key === ' '){ ev.preventDefault(); toggle(); }
+      });
+    }
+  }
+  makeCollapsible('history-toggle', 'history-list', 'zeit-history-collapsed', true);
+  makeCollapsible('cal-toggle', 'cal-body', 'zeit-calendar-collapsed', true);
   document.getElementById('start-fix-btn').addEventListener('click', function(){ openEditor(ACTIVE_ID); });
   document.getElementById('edit-date').addEventListener('change', function(){
     // New entry moved to a past day: suggest an end time again.
